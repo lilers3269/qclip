@@ -38,7 +38,7 @@ mkdir -p build dist
         -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_INSTALL_PREFIX=/usr
 )
-cmake --build build -j"$(nproc)"
+cmake --build build --parallel "$(nproc)"
 
 echo "=== Binary architecture check ==="
 file build/qclip
