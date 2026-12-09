@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.10)
-project(qclip VERSION 0.1.0 LANGUAGES CXX)
+project(qclip VERSION 0.2.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -8,9 +8,29 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
-find_package(Qt5 REQUIRED COMPONENTS Core Gui Widgets Sql Network X11Extras)
+find_package(Qt5 REQUIRED COMPONENTS Core Gui Widgets Sql Network DBus X11Extras)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(X11_DEPS REQUIRED x11 xfixes xtst xcb)
+pkg_check_modules(WAYLAND_DEPS REQUIRED wayland-client)
+find_program(WAYLAND_SCANNER wayland-scanner REQUIRED)
+
+set(WLR_DATA_CONTROL_XML "${CMAKE_CURRENT_SOURCE_DIR}/src/platform/protocols/wlr-data-control-unstable-v1.xml")
+set(WLR_DATA_CONTROL_H "${CMAKE_CURRENT_BINARY_DIR}/wlr-data-control-unstable-v1-client-protocol.h")
+set(WLR_DATA_CONTROL_C "${CMAKE_CURRENT_BINARY_DIR}/wlr-data-control-unstable-v1-protocol.c")
+
+add_custom_command(
+    OUTPUT "${WLR_DATA_CONTROL_H}"
+    COMMAND "${WAYLAND_SCANNER}" client-header "${WLR_DATA_CONTROL_XML}" "${WLR_DATA_CONTROL_H}"
+    DEPENDS "${WLR_DATA_CONTROL_XML}"
+    COMMENT "Generating wlr-data-control client header"
+)
+
+add_custom_command(
+    OUTPUT "${WLR_DATA_CONTROL_C}"
+    COMMAND "${WAYLAND_SCANNER}" private-code "${WLR_DATA_CONTROL_XML}" "${WLR_DATA_CONTROL_C}"
+    DEPENDS "${WLR_DATA_CONTROL_XML}"
+    COMMENT "Generating wlr-data-control protocol code"
+)
 
 set(QCLIP_SOURCES
     src/main.cpp
@@ -19,11 +39,14 @@ set(QCLIP_SOURCES
     src/core/clipboard_manager.cpp
     src/platform/x11_helper.cpp
     src/platform/global_hotkey.cpp
+    src/platform/wayland_clipboard.cpp
+    src/platform/x11_clipboard_watcher.cpp
     src/ui/theme.cpp
     src/ui/clip_list_model.cpp
     src/ui/clip_item_delegate.cpp
     src/ui/main_window.cpp
     src/ui/settings_dialog.cpp
+    "${WLR_DATA_CONTROL_C}"
 )
 
 set(QCLIP_HEADERS
@@ -33,19 +56,24 @@ set(QCLIP_HEADERS
     src/core/clipboard_manager.h
     src/platform/x11_helper.h
     src/platform/global_hotkey.h
+    src/platform/wayland_clipboard.h
+    src/platform/x11_clipboard_watcher.h
     src/ui/theme.h
     src/ui/app_icon.h
     src/ui/clip_list_model.h
     src/ui/clip_item_delegate.h
     src/ui/main_window.h
     src/ui/settings_dialog.h
+    "${WLR_DATA_CONTROL_H}"
 )
 
 add_executable(qclip ${QCLIP_SOURCES} ${QCLIP_HEADERS})
 
 target_include_directories(qclip PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_BINARY_DIR}
     ${X11_DEPS_INCLUDE_DIRS}
+    ${WAYLAND_DEPS_INCLUDE_DIRS}
 )
 
 target_link_libraries(qclip PRIVATE
@@ -54,14 +82,16 @@ target_link_libraries(qclip PRIVATE
     Qt5::Widgets
     Qt5::Sql
     Qt5::Network
+    Qt5::DBus
     Qt5::X11Extras
     ${X11_DEPS_LIBRARIES}
+    ${WAYLAND_DEPS_LIBRARIES}
 )
 
 target_compile_options(qclip PRIVATE
-    -Wall
-    -Wextra
-    -Wno-unused-parameter
+    $<$<COMPILE_LANGUAGE:CXX>:-Wall>
+    $<$<COMPILE_LANGUAGE:CXX>:-Wextra>
+    $<$<COMPILE_LANGUAGE:CXX>:-Wno-unused-parameter>
 )
 
 target_compile_definitions(qclip PRIVATE

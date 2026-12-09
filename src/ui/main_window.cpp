@@ -252,7 +252,11 @@ void MainWindow::applyTheme()
     setStyleSheet(buildWindowStyleSheet(pal));
     m_delegate->setPalette(pal);
     m_themeBtn->setText(m_settings->darkTheme() ? QStringLiteral("浅") : QStringLiteral("深"));
-    m_footerHint->setText(QStringLiteral("%1 呼出 · 1-9 快贴 · 右键更多").arg(m_settings->hotkey()));
+    if (X11Helper::isX11()) {
+        m_footerHint->setText(QStringLiteral("%1 呼出 · 1-9 快贴 · 右键更多").arg(m_settings->hotkey()));
+    } else {
+        m_footerHint->setText(QStringLiteral("%1 呼出 · 点击复制后按 Ctrl+V 粘贴").arg(m_settings->hotkey()));
+    }
     if (m_showAction) {
         m_showAction->setText(QStringLiteral("显示 / 隐藏 (%1)").arg(m_settings->hotkey()));
     }
@@ -341,11 +345,14 @@ void MainWindow::showPopup()
     m_searchInput->blockSignals(true);
     m_searchInput->clear();
     m_searchInput->blockSignals(false);
+    m_clipboard->syncCurrentClipboard();
     refreshList();
 
     show();
     raise();
-    activateWindow();
+    if (X11Helper::isX11()) {
+        activateWindow();
+    }
     m_searchInput->setFocus();
 }
 
@@ -370,7 +377,7 @@ void MainWindow::pasteRow(int row, bool plainTextOnly, bool copyOnly)
         return;
     }
 
-    const bool shouldAutoPaste = !copyOnly && m_settings->autoPaste() && !m_keepOpen;
+    const bool shouldAutoPaste = X11Helper::isX11() && !copyOnly && m_settings->autoPaste() && !m_keepOpen;
     if (!m_keepOpen) {
         hide();
     }

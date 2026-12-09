@@ -12,10 +12,12 @@
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QMessageBox>
+#include <csignal>
 #include <unistd.h>
 
 int main(int argc, char *argv[])
 {
+    std::signal(SIGPIPE, SIG_IGN);
     QCoreApplication::setAttribute(Qt::AA_EnableHighDpiScaling, true);
     QCoreApplication::setAttribute(Qt::AA_UseHighDpiPixmaps, true);
 
@@ -31,7 +33,9 @@ int main(int argc, char *argv[])
     parser.addHelpOption();
     parser.addVersionOption();
     QCommandLineOption minimizedOpt(QStringList() << "m" << "minimized", "Start minimized in system tray.");
+    QCommandLineOption toggleOpt(QStringList() << "t" << "toggle", "Toggle popup window if already running.");
     parser.addOption(minimizedOpt);
+    parser.addOption(toggleOpt);
     parser.process(app);
 
     // Single-instance IPC guard
@@ -40,7 +44,7 @@ int main(int argc, char *argv[])
         QLocalSocket probe;
         probe.connectToServer(serverName);
         if (probe.waitForConnected(250)) {
-            probe.write("SHOW\n");
+            probe.write(parser.isSet(toggleOpt) ? "TOGGLE\n" : "SHOW\n");
             probe.flush();
             probe.waitForBytesWritten(250);
             probe.disconnectFromServer();
@@ -69,7 +73,9 @@ int main(int argc, char *argv[])
         while (QLocalSocket *sock = ipcServer.nextPendingConnection()) {
             QObject::connect(sock, &QLocalSocket::readyRead, &window, [sock, &window]() {
                 const QByteArray msg = sock->readAll();
-                if (msg.contains("SHOW")) {
+                if (msg.contains("TOGGLE")) {
+                    window.togglePopup();
+                } else if (msg.contains("SHOW")) {
                     window.showPopup();
                 }
                 sock->disconnectFromServer();

@@ -2,7 +2,15 @@
 #include "platform/x11_helper.h"
 
 #include <QCoreApplication>
+#include <QDBusConnection>
+#include <QDBusConnectionInterface>
+#include <QDBusInterface>
+#include <QDBusReply>
 #include <QDebug>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSettings>
 #include <QStringList>
 #include <QX11Info>
 
@@ -13,6 +21,11 @@
 namespace qclip {
 
 namespace {
+
+const char *kDdeService = "com.deepin.daemon.Keybinding";
+const char *kDdePath = "/com/deepin/daemon/Keybinding";
+const char *kDdeIface = "com.deepin.daemon.Keybinding";
+const char *kDdeShortcutName = "QClip";
 
 bool g_grabError = false;
 
@@ -45,7 +58,6 @@ KeySym parseKeySym(const QString &keyToken)
     if (lower == "end") return XK_End;
     if (lower == "return" || lower == "enter") return XK_Return;
 
-    // Function keys F1-F12
     if (lower.startsWith('f') && lower.size() <= 3) {
         bool ok = false;
         int n = lower.mid(1).toInt(&ok);
@@ -70,7 +82,9 @@ GlobalHotkey::GlobalHotkey(QObject *parent)
 
 GlobalHotkey::~GlobalHotkey()
 {
-    unregisterHotkey();
+    if (m_registered && !m_usingDde) {
+        unregisterHotkey();
+    }
     if (qApp) {
         qApp->removeNativeEventFilter(this);
     }
@@ -81,19 +95,120 @@ QString GlobalHotkey::currentHotkey() const
     return m_shortcut;
 }
 
-bool GlobalHotkey::registerHotkey(const QString &shortcut)
+QString GlobalHotkey::backendName() const
 {
-    unregisterHotkey();
+    if (!m_registered) return QStringLiteral("none");
+    return m_usingDde ? QStringLiteral("DDE-DBus") : QStringLiteral("X11");
+}
 
-    if (!X11Helper::isX11()) {
-        qWarning() << "GlobalHotkey requires X11.";
-        return false;
-    }
-
+QString GlobalHotkey::toDdeAccel(const QString &shortcut)
+{
     const QStringList parts = shortcut.split('+', QString::SkipEmptyParts);
-    if (parts.isEmpty()) {
+    if (parts.isEmpty()) return QString();
+
+    QString accel;
+    QString keyPart;
+    for (const QString &raw : parts) {
+        const QString p = raw.trimmed().toLower();
+        if (p == "ctrl" || p == "control") {
+            accel += "<Control>";
+        } else if (p == "alt") {
+            accel += "<Alt>";
+        } else if (p == "shift") {
+            accel += "<Shift>";
+        } else if (p == "super" || p == "meta" || p == "win") {
+            accel += "<Super>";
+        } else {
+            keyPart = raw.trimmed();
+        }
+    }
+
+    if (keyPart.isEmpty()) return QString();
+
+    const QString lower = keyPart.toLower();
+    if (keyPart == "`" || lower == "grave") {
+        accel += "grave";
+    } else if (lower == "space") {
+        accel += "space";
+    } else if (lower.startsWith('f') && lower.size() <= 3) {
+        accel += keyPart.toUpper();
+    } else if (keyPart.size() == 1) {
+        accel += keyPart.toLower();
+    } else {
+        accel += keyPart;
+    }
+    return accel;
+}
+
+void GlobalHotkey::removeDdeCustomShortcut()
+{
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    if (!bus.isConnected() || !bus.interface()->isServiceRegistered(kDdeService)) {
+        return;
+    }
+
+    QDBusInterface iface(kDdeService, kDdePath, kDdeIface, bus);
+    if (!iface.isValid()) return;
+
+    QDBusReply<QString> listReply = iface.call("ListAllShortcuts");
+    if (listReply.isValid()) {
+        const QJsonDocument doc = QJsonDocument::fromJson(listReply.value().toUtf8());
+        if (doc.isArray()) {
+            const QJsonArray arr = doc.array();
+            for (const QJsonValue &val : arr) {
+                const QJsonObject obj = val.toObject();
+                if (obj.value("Type").toInt() == 3 &&
+                    obj.value("Name").toString() == QLatin1String(kDdeShortcutName)) {
+                    const QString id = obj.value("Id").toString();
+                    if (!id.isEmpty()) {
+                        iface.call("DeleteCustomShortcut", id);
+                    }
+                }
+            }
+        }
+    }
+}
+
+bool GlobalHotkey::registerDdeHotkey(const QString &shortcut)
+{
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    if (!bus.isConnected() || !bus.interface()->isServiceRegistered(kDdeService)) {
+        qWarning() << "GlobalHotkey: DDE Keybinding service not available on session bus";
         return false;
     }
+
+    const QString accel = toDdeAccel(shortcut);
+    if (accel.isEmpty()) {
+        qWarning() << "GlobalHotkey: invalid DDE accel from:" << shortcut;
+        return false;
+    }
+
+    removeDdeCustomShortcut();
+
+    QDBusInterface iface(kDdeService, kDdePath, kDdeIface, bus);
+    if (!iface.isValid()) {
+        qWarning() << "GlobalHotkey: DDE Keybinding interface invalid:" << iface.lastError().message();
+        return false;
+    }
+
+    const QString execCmd = QCoreApplication::applicationFilePath() + " --toggle";
+    QDBusMessage reply = iface.call("AddCustomShortcut", QString::fromLatin1(kDdeShortcutName), execCmd, accel);
+    if (reply.type() == QDBusMessage::ErrorMessage) {
+        qWarning() << "GlobalHotkey: DDE AddCustomShortcut failed for" << accel << ":" << reply.errorMessage();
+        return false;
+    }
+
+    m_registered = true;
+    m_usingDde = true;
+    m_shortcut = shortcut;
+    qInfo() << "GlobalHotkey: registered DDE custom shortcut" << accel << "->" << execCmd;
+    return true;
+}
+
+bool GlobalHotkey::registerX11Hotkey(const QString &shortcut)
+{
+    const QStringList parts = shortcut.split('+', QString::SkipEmptyParts);
+    if (parts.isEmpty()) return false;
 
     unsigned int mods = 0;
     QString keyPart;
@@ -112,9 +227,7 @@ bool GlobalHotkey::registerHotkey(const QString &shortcut)
         }
     }
 
-    if (keyPart.isEmpty()) {
-        return false;
-    }
+    if (keyPart.isEmpty()) return false;
 
     Display *dpy = QX11Info::display();
     KeySym sym = parseKeySym(keyPart);
@@ -150,28 +263,41 @@ bool GlobalHotkey::registerHotkey(const QString &shortcut)
     }
 
     m_registered = true;
+    m_usingDde = false;
     m_shortcut = shortcut;
     m_keycode = keycode;
     m_modifiers = mods;
     return true;
 }
 
+bool GlobalHotkey::registerHotkey(const QString &shortcut)
+{
+    unregisterHotkey();
+
+    if (X11Helper::isX11()) {
+        return registerX11Hotkey(shortcut);
+    }
+    return registerDdeHotkey(shortcut);
+}
+
 void GlobalHotkey::unregisterHotkey()
 {
-    if (!m_registered || !X11Helper::isX11()) {
-        m_registered = false;
-        return;
-    }
+    if (!m_registered) return;
 
-    Display *dpy = QX11Info::display();
-    Window root = DefaultRootWindow(dpy);
-    const unsigned int lockMasks[4] = {0, Mod2Mask, LockMask, Mod2Mask | LockMask};
-    for (unsigned int mask : lockMasks) {
-        XUngrabKey(dpy, static_cast<int>(m_keycode), m_modifiers | mask, root);
+    if (m_usingDde) {
+        removeDdeCustomShortcut();
+    } else if (X11Helper::isX11()) {
+        Display *dpy = QX11Info::display();
+        Window root = DefaultRootWindow(dpy);
+        const unsigned int lockMasks[4] = {0, Mod2Mask, LockMask, Mod2Mask | LockMask};
+        for (unsigned int mask : lockMasks) {
+            XUngrabKey(dpy, static_cast<int>(m_keycode), m_modifiers | mask, root);
+        }
+        XSync(dpy, False);
     }
-    XSync(dpy, False);
 
     m_registered = false;
+    m_usingDde = false;
     m_keycode = 0;
     m_modifiers = 0;
 }
@@ -179,7 +305,7 @@ void GlobalHotkey::unregisterHotkey()
 bool GlobalHotkey::nativeEventFilter(const QByteArray &eventType, void *message, long *result)
 {
     Q_UNUSED(result);
-    if (!m_registered || eventType != "xcb_generic_event_t" || !message) {
+    if (!m_registered || m_usingDde || eventType != "xcb_generic_event_t" || !message) {
         return false;
     }
 

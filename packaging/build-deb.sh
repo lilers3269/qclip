@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euxo pipefail
 
-VERSION="${QCLIP_VERSION:-0.1.0}"
+VERSION="${QCLIP_VERSION:-0.2.0}"
 ARCH="arm64"
 
 # Debian 10 (Buster) is archived; point apt to archive.debian.org
@@ -25,6 +25,8 @@ apt-get install -y --no-install-recommends \
     libxfixes-dev \
     libxtst-dev \
     libxcb1-dev \
+    libwayland-dev \
+    libwayland-bin \
     dpkg-dev \
     binutils \
     file
@@ -74,7 +76,7 @@ Priority: optional
 Architecture: ${ARCH}
 Installed-Size: ${INSTALLED_SIZE}
 Maintainer: QClip Contributors
-Depends: libqt5core5a, libqt5gui5, libqt5widgets5, libqt5sql5, libqt5sql5-sqlite, libqt5network5, libqt5x11extras5, libx11-6, libxfixes3, libxtst6, libxcb1
+Depends: libqt5core5a, libqt5gui5, libqt5widgets5, libqt5sql5, libqt5sql5-sqlite, libqt5network5, libqt5dbus5, libqt5x11extras5, libx11-6, libxfixes3, libxtst6, libxcb1, libwayland-client0
 Description: Lightweight Qt5 clipboard manager for Linux / UOS 20 (ARM64)
  QClip is a fast, native Qt5 clipboard history manager inspired by QcClip,
  built specifically for Linux X11 and UnionTech UOS 20 (aarch64, glibc 2.28).

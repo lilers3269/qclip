@@ -11,6 +11,15 @@
 
 namespace qclip {
 
+namespace {
+
+inline QString nonNull(const QString &s)
+{
+    return s.isNull() ? QStringLiteral("") : s;
+}
+
+} // namespace
+
 Database::Database(QObject *parent)
     : QObject(parent)
     , m_connectionName("qclip_main_db")
@@ -125,8 +134,8 @@ bool Database::upsertClip(ClipItem &item, int maxHistory)
             QSqlQuery upd(m_db);
             upd.prepare("UPDATE clips SET updated_at = ?, source_app = CASE WHEN ? != '' THEN ? ELSE source_app END WHERE id = ?;");
             upd.addBindValue(now);
-            upd.addBindValue(item.sourceApp);
-            upd.addBindValue(item.sourceApp);
+            upd.addBindValue(nonNull(item.sourceApp));
+            upd.addBindValue(nonNull(item.sourceApp));
             upd.addBindValue(existingId);
             if (!upd.exec()) {
                 qWarning() << "Failed to update duplicate clip:" << upd.lastError().text();
@@ -148,12 +157,12 @@ bool Database::upsertClip(ClipItem &item, int maxHistory)
         ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);"
     );
     ins.addBindValue(static_cast<int>(item.type));
-    ins.addBindValue(item.text);
-    ins.addBindValue(item.html);
-    ins.addBindValue(item.imagePath);
-    ins.addBindValue(item.thumbPath);
-    ins.addBindValue(item.contentHash);
-    ins.addBindValue(item.sourceApp);
+    ins.addBindValue(nonNull(item.text));
+    ins.addBindValue(nonNull(item.html));
+    ins.addBindValue(nonNull(item.imagePath));
+    ins.addBindValue(nonNull(item.thumbPath));
+    ins.addBindValue(nonNull(item.contentHash));
+    ins.addBindValue(nonNull(item.sourceApp));
     ins.addBindValue(item.imageWidth);
     ins.addBindValue(item.imageHeight);
     ins.addBindValue(item.byteSize);
