@@ -15,7 +15,7 @@ namespace qclip {
 ClipItemDelegate::ClipItemDelegate(ClipListModel *model, QObject *parent)
     : QStyledItemDelegate(parent)
     , m_model(model)
-    , m_palette(getThemePalette(true))
+    , m_palette(getThemePalette(QStringLiteral("dusk_blue")))
 {
 }
 
@@ -24,31 +24,47 @@ void ClipItemDelegate::setPalette(const ThemePalette &palette)
     m_palette = palette;
 }
 
-void ClipItemDelegate::setHoveredRow(int row)
+void ClipItemDelegate::setRowDensity(RowDensity density)
+{
+    m_density = density;
+}
+
+void ClipItemDelegate::setHoverState(int row, const QPoint &viewportPos)
 {
     m_hoveredRow = row;
+    m_hoverPos = viewportPos;
 }
 
 QSize ClipItemDelegate::sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const
 {
     Q_UNUSED(option);
     Q_UNUSED(index);
-    return QSize(0, 92);
+    switch (m_density) {
+    case RowDensity::Compact:  return QSize(0, 74);
+    case RowDensity::Spacious: return QSize(0, 118);
+    case RowDensity::Comfortable:
+    default:                   return QSize(0, 96);
+    }
 }
 
 QRect ClipItemDelegate::delButtonRect(const QRect &cardRect)
 {
-    return QRect(cardRect.right() - 26, cardRect.top() + 7, 20, 20);
+    return QRect(cardRect.right() - 27, cardRect.top() + 7, 21, 21);
 }
 
 QRect ClipItemDelegate::favButtonRect(const QRect &cardRect)
 {
-    return QRect(cardRect.right() - 50, cardRect.top() + 7, 20, 20);
+    return QRect(cardRect.right() - 51, cardRect.top() + 7, 21, 21);
 }
 
 QRect ClipItemDelegate::pinButtonRect(const QRect &cardRect)
 {
-    return QRect(cardRect.right() - 74, cardRect.top() + 7, 20, 20);
+    return QRect(cardRect.right() - 75, cardRect.top() + 7, 21, 21);
+}
+
+QRect ClipItemDelegate::detailButtonRect(const QRect &cardRect)
+{
+    return QRect(cardRect.right() - 99, cardRect.top() + 7, 21, 21);
 }
 
 CardAction ClipItemDelegate::hitTestAction(const QRect &itemRect, const QPoint &pos) const
@@ -57,6 +73,7 @@ CardAction ClipItemDelegate::hitTestAction(const QRect &itemRect, const QPoint &
     if (delButtonRect(cardRect).contains(pos)) return CardAction::Delete;
     if (favButtonRect(cardRect).contains(pos)) return CardAction::Favorite;
     if (pinButtonRect(cardRect).contains(pos)) return CardAction::Pin;
+    if (detailButtonRect(cardRect).contains(pos)) return CardAction::Detail;
     return CardAction::None;
 }
 
@@ -82,24 +99,23 @@ QString ClipItemDelegate::formatByteSize(qint64 bytes)
     return QString("%1 MB").arg(bytes / (1024.0 * 1024.0), 0, 'f', 1);
 }
 
-void ClipItemDelegate::drawPinIcon(QPainter *p, const QRect &r, const QColor &color, bool filled)
+void ClipItemDelegate::drawDetailIcon(QPainter *p, const QRect &r, const QColor &color)
 {
     p->save();
     p->setRenderHint(QPainter::Antialiasing, true);
-    QPen pen(color, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+    QPen pen(color, 1.4, Qt::SolidLine, Qt::RoundCap);
     p->setPen(pen);
-    p->setBrush(filled ? color : Qt::NoBrush);
-
+    p->setBrush(Qt::NoBrush);
     const QPointF c = r.center();
-    // Simple crisp pushpin silhouette
-    QRectF head(c.x() - 3.5, c.y() - 5.5, 7.0, 6.0);
-    p->drawRoundedRect(head, 2.0, 2.0);
-    p->drawLine(QPointF(c.x() - 5.0, c.y() + 1.0), QPointF(c.x() + 5.0, c.y() + 1.0));
-    p->drawLine(QPointF(c.x(), c.y() + 1.0), QPointF(c.x(), c.y() + 6.0));
+    p->drawEllipse(c, 5.8, 5.8);
+    p->drawLine(QPointF(c.x(), c.y() - 0.5), QPointF(c.x(), c.y() + 3.2));
+    p->setBrush(color);
+    p->setPen(Qt::NoPen);
+    p->drawEllipse(QPointF(c.x(), c.y() - 2.8), 1.0, 1.0);
     p->restore();
 }
 
-void ClipItemDelegate::drawStarIcon(QPainter *p, const QRect &r, const QColor &color, bool filled)
+void ClipItemDelegate::drawPinIcon(QPainter *p, const QRect &r, const QColor &color, bool filled)
 {
     p->save();
     p->setRenderHint(QPainter::Antialiasing, true);
@@ -108,8 +124,24 @@ void ClipItemDelegate::drawStarIcon(QPainter *p, const QRect &r, const QColor &c
     p->setBrush(filled ? color : Qt::NoBrush);
 
     const QPointF c = r.center();
-    const qreal outerR = 6.2;
-    const qreal innerR = 2.7;
+    QRectF head(c.x() - 3.3, c.y() - 5.2, 6.6, 5.6);
+    p->drawRoundedRect(head, 1.8, 1.8);
+    p->drawLine(QPointF(c.x() - 4.8, c.y() + 1.0), QPointF(c.x() + 4.8, c.y() + 1.0));
+    p->drawLine(QPointF(c.x(), c.y() + 1.0), QPointF(c.x(), c.y() + 5.8));
+    p->restore();
+}
+
+void ClipItemDelegate::drawStarIcon(QPainter *p, const QRect &r, const QColor &color, bool filled)
+{
+    p->save();
+    p->setRenderHint(QPainter::Antialiasing, true);
+    QPen pen(color, 1.35, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+    p->setPen(pen);
+    p->setBrush(filled ? color : Qt::NoBrush);
+
+    const QPointF c = r.center();
+    const qreal outerR = 6.0;
+    const qreal innerR = 2.6;
     QPolygonF star;
     constexpr qreal kPi = 3.14159265358979323846;
     for (int i = 0; i < 10; ++i) {
@@ -125,11 +157,11 @@ void ClipItemDelegate::drawDeleteIcon(QPainter *p, const QRect &r, const QColor 
 {
     p->save();
     p->setRenderHint(QPainter::Antialiasing, true);
-    QPen pen(color, 1.6, Qt::SolidLine, Qt::RoundCap);
+    QPen pen(color, 1.55, Qt::SolidLine, Qt::RoundCap);
     p->setPen(pen);
     const QPointF c = r.center();
-    p->drawLine(QPointF(c.x() - 4.0, c.y() - 4.0), QPointF(c.x() + 4.0, c.y() + 4.0));
-    p->drawLine(QPointF(c.x() + 4.0, c.y() - 4.0), QPointF(c.x() - 4.0, c.y() + 4.0));
+    p->drawLine(QPointF(c.x() - 3.8, c.y() - 3.8), QPointF(c.x() + 3.8, c.y() + 3.8));
+    p->drawLine(QPointF(c.x() + 3.8, c.y() - 3.8), QPointF(c.x() - 3.8, c.y() + 3.8));
     p->restore();
 }
 
@@ -147,7 +179,7 @@ void ClipItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opti
 
     const QRect cardRect = option.rect.adjusted(4, 3, -4, -3);
 
-    // Card background + border
+    // Card background + crisp border
     QColor bg = m_palette.cardBg;
     QColor border = m_palette.cardBorder;
     if (selected) {
@@ -157,15 +189,15 @@ void ClipItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opti
         bg = m_palette.cardHoverBg;
     }
 
-    painter->setPen(QPen(border, 1.0));
+    painter->setPen(QPen(border, selected ? 1.3 : 1.0));
     painter->setBrush(bg);
-    painter->drawRoundedRect(cardRect, 9.0, 9.0);
+    painter->drawRoundedRect(cardRect, 10.0, 10.0);
 
     // Left pin accent strip
     if (item->pinned) {
         painter->setPen(Qt::NoPen);
         painter->setBrush(m_palette.pinColor);
-        painter->drawRoundedRect(QRectF(cardRect.left() + 1.5, cardRect.top() + 10, 3.0, cardRect.height() - 20), 1.5, 1.5);
+        painter->drawRoundedRect(QRectF(cardRect.left() + 1.5, cardRect.top() + 10, 3.2, cardRect.height() - 20), 1.6, 1.6);
     }
 
     // Index badge for rows 0..8 (quick keys 1-9)
@@ -180,40 +212,77 @@ void ClipItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opti
         idxFont.setPixelSize(11);
         idxFont.setBold(true);
         painter->setFont(idxFont);
-        painter->setPen(selected ? Qt::white : m_palette.badgeText);
+        const QColor selTxt = (m_palette.dark && m_palette.accent.lightness() > 165) ? QColor("#0B1220") : QColor("#FFFFFF");
+        painter->setPen(selected ? selTxt : m_palette.badgeText);
         painter->drawText(idxRect, Qt::AlignCenter, QString::number(index.row() + 1));
 
         contentLeft = idxRect.right() + 9;
     }
 
-    // Quick action buttons (top-right)
+    // Quick action buttons (top-right): Detail / Pin / Favorite / Delete
+    const QRect iRect = detailButtonRect(cardRect);
     const QRect pRect = pinButtonRect(cardRect);
     const QRect fRect = favButtonRect(cardRect);
     const QRect dRect = delButtonRect(cardRect);
 
+    auto paintBtnBg = [&](const QRect &r) {
+        if (hovered && r.contains(m_hoverPos)) {
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(m_palette.actionHoverBg);
+            painter->drawRoundedRect(r, 5.0, 5.0);
+        }
+    };
+
+    if (hovered) {
+        paintBtnBg(iRect);
+        drawDetailIcon(painter, iRect, m_palette.textSecondary);
+    }
     if (hovered || item->pinned) {
+        paintBtnBg(pRect);
         drawPinIcon(painter, pRect, item->pinned ? m_palette.pinColor : m_palette.textMuted, item->pinned);
     }
     if (hovered || item->favorite) {
+        paintBtnBg(fRect);
         drawStarIcon(painter, fRect, item->favorite ? m_palette.favColor : m_palette.textMuted, item->favorite);
     }
     if (hovered) {
+        paintBtnBg(dRect);
         drawDeleteIcon(painter, dRect, m_palette.dangerColor);
     }
 
-    const int contentRight = (hovered || item->pinned || item->favorite)
-        ? (cardRect.right() - 80)
-        : (cardRect.right() - 14);
-    const QRect contentRect(contentLeft, cardRect.top() + 8, qMax(40, contentRight - contentLeft), 52);
+    const int rightReserve = hovered ? 104 : ((item->pinned || item->favorite) ? 80 : 14);
+    const int contentRight = cardRect.right() - rightReserve;
+    const int metaY = cardRect.bottom() - 21;
 
-    // Content preview by type
+    int contentTop = cardRect.top() + 8;
+
+    // Optional note line (QcClip-style remark above content)
+    if (!item->note.isEmpty() && m_density != RowDensity::Compact) {
+        QFont noteFont = option.font;
+        noteFont.setPixelSize(11);
+        noteFont.setBold(true);
+        painter->setFont(noteFont);
+        painter->setPen(m_palette.noteColor);
+        const QFontMetrics nfm(noteFont);
+        const int noteW = qMax(40, contentRight - contentLeft);
+        painter->drawText(QRect(contentLeft, contentTop, noteW, 15),
+                          Qt::AlignLeft | Qt::AlignVCenter,
+                          nfm.elidedText(QStringLiteral("▸ %1").arg(item->note), Qt::ElideRight, noteW));
+        contentTop += 16;
+    }
+
+    const int contentHeight = qMax(24, metaY - contentTop - 4);
+    const QRect contentRect(contentLeft, contentTop, qMax(40, contentRight - contentLeft), contentHeight);
+
     QFont bodyFont = option.font;
     bodyFont.setPixelSize(13);
     painter->setFont(bodyFont);
 
     if (item->type == ClipType::Image) {
         const QPixmap thumb = m_model->thumbnailFor(*item);
-        const QRect thumbBox(contentRect.left(), contentRect.top(), 84, 50);
+        const int thumbH = qBound(34, contentHeight, 74);
+        const int thumbW = qRound(thumbH * 1.65);
+        const QRect thumbBox(contentRect.left(), contentRect.top(), thumbW, thumbH);
         painter->setPen(QPen(m_palette.cardBorder, 1.0));
         painter->setBrush(m_palette.badgeBg);
         painter->drawRoundedRect(thumbBox, 6.0, 6.0);
@@ -231,8 +300,8 @@ void ClipItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opti
             painter->restore();
         }
 
-        const QRect infoRect(thumbBox.right() + 10, contentRect.top() + 4,
-                             qMax(20, contentRect.right() - thumbBox.right() - 10), 42);
+        const QRect infoRect(thumbBox.right() + 10, contentRect.top() + 2,
+                             qMax(20, contentRect.right() - thumbBox.right() - 10), thumbH);
         painter->setPen(m_palette.textPrimary);
         painter->drawText(QRect(infoRect.left(), infoRect.top(), infoRect.width(), 20),
                           Qt::AlignLeft | Qt::AlignVCenter,
@@ -241,32 +310,33 @@ void ClipItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opti
         subFont.setPixelSize(11);
         painter->setFont(subFont);
         painter->setPen(m_palette.textSecondary);
-        painter->drawText(QRect(infoRect.left(), infoRect.top() + 22, infoRect.width(), 18),
+        painter->drawText(QRect(infoRect.left(), infoRect.top() + 20, infoRect.width(), 18),
                           Qt::AlignLeft | Qt::AlignVCenter,
                           formatByteSize(item->byteSize));
     } else if (item->type == ClipType::Color) {
         const QColor swatch(item->text.trimmed());
-        const QRect swatchRect(contentRect.left(), contentRect.top() + 8, 34, 34);
+        const int sw = qMin(36, contentHeight);
+        const QRect swatchRect(contentRect.left(), contentRect.top() + (contentHeight - sw) / 2, sw, sw);
         painter->setPen(QPen(m_palette.cardBorder, 1.0));
         painter->setBrush(swatch.isValid() ? swatch : m_palette.accent);
-        painter->drawRoundedRect(swatchRect, 7.0, 7.0);
+        painter->drawRoundedRect(swatchRect, 8.0, 8.0);
 
         QFont monoFont = option.font;
         monoFont.setPixelSize(14);
         monoFont.setBold(true);
         painter->setFont(monoFont);
         painter->setPen(m_palette.textPrimary);
-        painter->drawText(QRect(swatchRect.right() + 10, contentRect.top() + 6,
+        painter->drawText(QRect(swatchRect.right() + 10, contentRect.top() + 2,
                                 qMax(20, contentRect.right() - swatchRect.right() - 10), 22),
                           Qt::AlignLeft | Qt::AlignVCenter, item->text.trimmed().toUpper());
 
-        QFont subFont = option.font;
-        subFont.setPixelSize(11);
-        painter->setFont(subFont);
-        painter->setPen(m_palette.textSecondary);
-        if (swatch.isValid()) {
-            painter->drawText(QRect(swatchRect.right() + 10, contentRect.top() + 28,
-                                    qMax(20, contentRect.right() - swatchRect.right() - 10), 18),
+        if (contentHeight >= 34 && swatch.isValid()) {
+            QFont subFont = option.font;
+            subFont.setPixelSize(11);
+            painter->setFont(subFont);
+            painter->setPen(m_palette.textSecondary);
+            painter->drawText(QRect(swatchRect.right() + 10, contentRect.top() + 24,
+                                    qMax(20, contentRect.right() - swatchRect.right() - 10), 16),
                               Qt::AlignLeft | Qt::AlignVCenter,
                               QString("RGB(%1, %2, %3)").arg(swatch.red()).arg(swatch.green()).arg(swatch.blue()));
         }
@@ -284,21 +354,22 @@ void ClipItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opti
         painter->setFont(boldFont);
         painter->setPen(m_palette.textPrimary);
         const QFontMetrics fm(boldFont);
-        painter->drawText(QRect(contentRect.left(), contentRect.top() + 2, contentRect.width(), 22),
+        painter->drawText(QRect(contentRect.left(), contentRect.top(), contentRect.width(), 20),
                           Qt::AlignLeft | Qt::AlignVCenter,
                           fm.elidedText(title, Qt::ElideRight, contentRect.width()));
 
-        QFont subFont = option.font;
-        subFont.setPixelSize(11);
-        painter->setFont(subFont);
-        painter->setPen(m_palette.textSecondary);
-        const QFontMetrics sfm(subFont);
-        painter->drawText(QRect(contentRect.left(), contentRect.top() + 26, contentRect.width(), 20),
-                          Qt::AlignLeft | Qt::AlignVCenter,
-                          sfm.elidedText(firstPath, Qt::ElideMiddle, contentRect.width()));
+        if (contentHeight >= 34) {
+            QFont subFont = option.font;
+            subFont.setPixelSize(11);
+            painter->setFont(subFont);
+            painter->setPen(m_palette.textSecondary);
+            const QFontMetrics sfm(subFont);
+            painter->drawText(QRect(contentRect.left(), contentRect.top() + 22, contentRect.width(), 18),
+                              Qt::AlignLeft | Qt::AlignVCenter,
+                              sfm.elidedText(firstPath, Qt::ElideMiddle, contentRect.width()));
+        }
     } else {
-        // Text or Link
-        QString preview = item->text.left(280);
+        QString preview = item->text.left(360);
         preview.replace("\r\n", "\n");
         preview.replace('\r', '\n');
         preview.replace('\t', "  ");
@@ -311,38 +382,71 @@ void ClipItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opti
         painter->restore();
     }
 
-    // Bottom metadata row
+    // Bottom metadata row: colored tag pills + type/meta + relative time
     QFont metaFont = option.font;
     metaFont.setPixelSize(11);
     painter->setFont(metaFont);
     const QFontMetrics mfm(metaFont);
 
-    const int metaY = cardRect.bottom() - 21;
+    const QString timeStr = formatRelativeTime(item->updatedAt);
+    const int timeW = mfm.boundingRect(timeStr).width() + 6;
+    const int metaRightLimit = cardRect.right() - 12 - timeW - 8;
+
+    int metaX = contentLeft;
+
+    // Draw up to 3 colored tag pills
+    const QStringList tags = item->tagList();
+    if (!tags.isEmpty()) {
+        QFont tagFont = option.font;
+        tagFont.setPixelSize(10);
+        tagFont.setBold(true);
+        const QFontMetrics tfm(tagFont);
+        painter->setFont(tagFont);
+
+        const int maxTags = qMin(tags.size(), 3);
+        for (int i = 0; i < maxTags; ++i) {
+            const QString label = "#" + tags.at(i);
+            const int tw = tfm.boundingRect(label).width() + 10;
+            if (metaX + tw > metaRightLimit - 36) break;
+            const auto colors = tagColors(tags.at(i), m_palette.dark);
+            const QRect pillRect(metaX, metaY, tw, 16);
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(colors.first);
+            painter->drawRoundedRect(pillRect, 4.0, 4.0);
+            painter->setPen(colors.second);
+            painter->drawText(pillRect, Qt::AlignCenter, label);
+            metaX += tw + 5;
+        }
+        painter->setFont(metaFont);
+    }
+
     QString typeLabel;
     switch (item->type) {
     case ClipType::Image: typeLabel = QStringLiteral("图片"); break;
     case ClipType::Files: typeLabel = QStringLiteral("文件"); break;
     case ClipType::Color: typeLabel = QStringLiteral("颜色"); break;
     case ClipType::Link:  typeLabel = QStringLiteral("链接"); break;
-    default:              typeLabel = QStringLiteral("文本"); break;
+    default:              typeLabel = item->html.isEmpty() ? QStringLiteral("文本") : QStringLiteral("富文本"); break;
     }
 
     QString leftMeta = typeLabel;
+    if (item->type == ClipType::Text || item->type == ClipType::Link) {
+        leftMeta += QStringLiteral(" · %1字").arg(item->text.size());
+    }
+    if (item->copyCount > 1) {
+        leftMeta += QStringLiteral(" · %1次").arg(item->copyCount);
+    }
     if (!item->sourceApp.isEmpty()) {
         leftMeta += " · " + item->sourceApp;
     }
-    if (item->type == ClipType::Text || item->type == ClipType::Link) {
-        leftMeta += QStringLiteral(" · %1 字").arg(item->text.size());
-    }
 
-    const QString timeStr = formatRelativeTime(item->updatedAt);
-    const int timeW = mfm.boundingRect(timeStr).width() + 6;
-    const int leftAvail = qMax(40, cardRect.right() - 12 - timeW - contentLeft - 8);
-
+    const int leftAvail = qMax(0, metaRightLimit - metaX);
     painter->setPen(m_palette.textMuted);
-    painter->drawText(QRect(contentLeft, metaY, leftAvail, 16),
-                      Qt::AlignLeft | Qt::AlignVCenter,
-                      mfm.elidedText(leftMeta, Qt::ElideRight, leftAvail));
+    if (leftAvail > 24) {
+        painter->drawText(QRect(metaX, metaY, leftAvail, 16),
+                          Qt::AlignLeft | Qt::AlignVCenter,
+                          mfm.elidedText(leftMeta, Qt::ElideRight, leftAvail));
+    }
     painter->drawText(QRect(cardRect.right() - 12 - timeW, metaY, timeW, 16),
                       Qt::AlignRight | Qt::AlignVCenter, timeStr);
 

@@ -164,54 +164,58 @@ void ClipboardManager::onBackgroundCaptured(const CapturedClipboardData &data)
     }
 
     // 2. Images
-    const QStringList imgMimes = {"image/png", "image/jpeg", "image/bmp", "image/webp"};
-    for (const QString &im : imgMimes) {
-        if (!data.mimeData.contains(im)) continue;
-        const QByteArray rawImg = data.mimeData.value(im);
-        QImage img;
-        if (img.loadFromData(rawImg)) {
-            QByteArray pngBytes;
-            if (im == "image/png") {
-                pngBytes = rawImg;
-            } else {
-                QBuffer buf(&pngBytes);
-                buf.open(QIODevice::WriteOnly);
-                img.save(&buf, "PNG");
-            }
-            if (pngBytes.isEmpty()) return;
+    if (m_settings->captureImages()) {
+        const qint64 maxBytes = static_cast<qint64>(m_settings->maxImageSizeMB()) * 1024 * 1024;
+        const QStringList imgMimes = {"image/png", "image/jpeg", "image/bmp", "image/webp"};
+        for (const QString &im : imgMimes) {
+            if (!data.mimeData.contains(im)) continue;
+            const QByteArray rawImg = data.mimeData.value(im);
+            if (rawImg.size() > maxBytes) continue;
+            QImage img;
+            if (img.loadFromData(rawImg)) {
+                QByteArray pngBytes;
+                if (im == "image/png") {
+                    pngBytes = rawImg;
+                } else {
+                    QBuffer buf(&pngBytes);
+                    buf.open(QIODevice::WriteOnly);
+                    img.save(&buf, "PNG");
+                }
+                if (pngBytes.isEmpty() || pngBytes.size() > maxBytes) return;
 
-            const QString hash = sha256Hex(QByteArray("IMG:") + pngBytes);
-            if (hash == m_ignoreHash && now < m_ignoreUntilMs) {
+                const QString hash = sha256Hex(QByteArray("IMG:") + pngBytes);
+                if (hash == m_ignoreHash && now < m_ignoreUntilMs) {
+                    return;
+                }
+
+                const QString imgFile = hash + ".png";
+                const QString thumbFile = hash + "_thumb.png";
+                const QString fullImgPath = m_db->imageFullPath(imgFile);
+                const QString fullThumbPath = m_db->thumbFullPath(thumbFile);
+
+                if (!QFileInfo::exists(fullImgPath)) {
+                    QFile f(fullImgPath);
+                    if (f.open(QIODevice::WriteOnly)) {
+                        f.write(pngBytes);
+                        f.close();
+                    }
+                }
+                if (!QFileInfo::exists(fullThumbPath)) {
+                    QImage thumb = img.scaled(QSize(220, 140), Qt::KeepAspectRatio, Qt::SmoothTransformation);
+                    thumb.save(fullThumbPath, "PNG");
+                }
+
+                item.type = ClipType::Image;
+                item.imagePath = imgFile;
+                item.thumbPath = thumbFile;
+                item.imageWidth = img.width();
+                item.imageHeight = img.height();
+                item.byteSize = pngBytes.size();
+                item.text = QStringLiteral("图片 %1×%2").arg(img.width()).arg(img.height());
+                item.contentHash = hash;
+                saveCapturedItem(item);
                 return;
             }
-
-            const QString imgFile = hash + ".png";
-            const QString thumbFile = hash + "_thumb.png";
-            const QString fullImgPath = m_db->imageFullPath(imgFile);
-            const QString fullThumbPath = m_db->thumbFullPath(thumbFile);
-
-            if (!QFileInfo::exists(fullImgPath)) {
-                QFile f(fullImgPath);
-                if (f.open(QIODevice::WriteOnly)) {
-                    f.write(pngBytes);
-                    f.close();
-                }
-            }
-            if (!QFileInfo::exists(fullThumbPath)) {
-                QImage thumb = img.scaled(QSize(180, 112), Qt::KeepAspectRatio, Qt::SmoothTransformation);
-                thumb.save(fullThumbPath, "PNG");
-            }
-
-            item.type = ClipType::Image;
-            item.imagePath = imgFile;
-            item.thumbPath = thumbFile;
-            item.imageWidth = img.width();
-            item.imageHeight = img.height();
-            item.byteSize = pngBytes.size();
-            item.text = QStringLiteral("图片 %1×%2").arg(img.width()).arg(img.height());
-            item.contentHash = hash;
-            saveCapturedItem(item);
-            return;
         }
     }
 
@@ -271,13 +275,14 @@ void ClipboardManager::processClipboard()
     }
 
     // 2. Image
-    if (item.contentHash.isEmpty() && mime->hasImage()) {
+    if (item.contentHash.isEmpty() && m_settings->captureImages() && mime->hasImage()) {
+        const qint64 maxBytes = static_cast<qint64>(m_settings->maxImageSizeMB()) * 1024 * 1024;
         const QImage img = qvariant_cast<QImage>(mime->imageData());
         if (!img.isNull()) {
             QByteArray pngBytes;
             QBuffer buf(&pngBytes);
             buf.open(QIODevice::WriteOnly);
-            if (img.save(&buf, "PNG")) {
+            if (img.save(&buf, "PNG") && pngBytes.size() <= maxBytes) {
                 const QString hash = sha256Hex(QByteArray("IMG:") + pngBytes);
                 if (hash == m_ignoreHash && now < m_ignoreUntilMs) {
                     return;

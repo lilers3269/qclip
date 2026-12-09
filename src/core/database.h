@@ -6,6 +6,7 @@
 #include <QObject>
 #include <QSqlDatabase>
 #include <QString>
+#include <QStringList>
 
 namespace qclip {
 
@@ -24,19 +25,31 @@ public:
     QString thumbFullPath(const QString &relName) const;
 
     bool upsertClip(ClipItem &item, int maxHistory);
-    QList<ClipItem> queryClips(const QString &search, FilterMode filter, int limit = 200) const;
+    QList<ClipItem> queryClips(const QString &search,
+                               FilterMode filter,
+                               const QString &tagFilter = QString(),
+                               int limit = 250) const;
     bool getClipById(qint64 id, ClipItem &outItem) const;
     bool touchClip(qint64 id);
     bool togglePin(qint64 id);
     bool toggleFavorite(qint64 id);
+    bool updateClipMeta(qint64 id, const QString &note, const QString &tags);
+    bool updateClipText(qint64 id, const QString &newText);
     bool deleteClip(qint64 id);
     bool clearHistory(bool keepPinnedAndFavorites = true);
+
+    QStringList allTags() const;
+    StorageStats storageStats() const;
     int totalCount() const;
+
+    bool exportJson(const QString &filePath, int *exportedCount = nullptr) const;
+    bool importJson(const QString &filePath, int *importedCount = nullptr);
 
 signals:
     void dataChanged();
 
 private:
+    void migrateSchema();
     void pruneHistory(int maxHistory);
     void removeMediaFiles(const QString &imagePath, const QString &thumbPath) const;
     ClipItem itemFromQuery(const class QSqlQuery &q) const;
