@@ -16,6 +16,7 @@ public:
     void unregisterHotkey();
     QString currentHotkey() const;
     QString backendName() const;
+    QString lastError() const;
 
     bool nativeEventFilter(const QByteArray &eventType, void *message, long *result) override;
 
@@ -31,6 +32,7 @@ private:
     bool m_registered = false;
     bool m_usingDde = false;
     QString m_shortcut;
+    QString m_lastError;
     unsigned int m_keycode = 0;
     unsigned int m_modifiers = 0;
 };

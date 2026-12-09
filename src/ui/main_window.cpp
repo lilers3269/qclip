@@ -277,9 +277,12 @@ void MainWindow::registerCurrentHotkey(bool showNoticeOnFail)
 {
     const QString hk = m_settings->hotkey();
     if (!m_hotkey->registerHotkey(hk) && showNoticeOnFail && m_trayIcon && m_trayIcon->isVisible()) {
+        const QString reason = m_hotkey->lastError().isEmpty()
+            ? QStringLiteral("可能已被其他程序占用")
+            : m_hotkey->lastError();
         m_trayIcon->showMessage(
             "QClip",
-            QStringLiteral("全局快捷键 %1 注册失败（可能已被占用），请在设置中更换。").arg(hk),
+            QStringLiteral("全局快捷键 %1 注册失败（%2），请在设置中更换。").arg(hk, reason),
             QSystemTrayIcon::Warning,
             4000);
     }
@@ -379,7 +382,19 @@ void MainWindow::pasteRow(int row, bool plainTextOnly, bool copyOnly)
 
     const bool shouldAutoPaste = X11Helper::isX11() && !copyOnly && m_settings->autoPaste() && !m_keepOpen;
     if (!m_keepOpen) {
-        hide();
+        if (X11Helper::isX11()) {
+            hide();
+        } else {
+            // Give Wayland compositor a moment to receive wl_data_device.set_selection while focused
+            QTimer::singleShot(70, this, [this]() {
+                if (!m_keepOpen) {
+                    hide();
+                }
+            });
+        }
+    } else {
+        m_footerHint->setText(QStringLiteral("✓ 已复制到剪贴板，可按 Ctrl+V 粘贴"));
+        QTimer::singleShot(1800, this, &MainWindow::applyTheme);
     }
 
     if (shouldAutoPaste && m_prevWindowId != 0) {

@@ -101,6 +101,11 @@ QString GlobalHotkey::backendName() const
     return m_usingDde ? QStringLiteral("DDE-DBus") : QStringLiteral("X11");
 }
 
+QString GlobalHotkey::lastError() const
+{
+    return m_lastError;
+}
+
 QString GlobalHotkey::toDdeAccel(const QString &shortcut)
 {
     const QStringList parts = shortcut.split('+', QString::SkipEmptyParts);
@@ -150,35 +155,45 @@ void GlobalHotkey::removeDdeCustomShortcut()
     QDBusInterface iface(kDdeService, kDdePath, kDdeIface, bus);
     if (!iface.isValid()) return;
 
-    QDBusReply<QString> listReply = iface.call("ListAllShortcuts");
-    if (listReply.isValid()) {
-        const QJsonDocument doc = QJsonDocument::fromJson(listReply.value().toUtf8());
-        if (doc.isArray()) {
-            const QJsonArray arr = doc.array();
-            for (const QJsonValue &val : arr) {
-                const QJsonObject obj = val.toObject();
-                if (obj.value("Type").toInt() == 3 &&
-                    obj.value("Name").toString() == QLatin1String(kDdeShortcutName)) {
-                    const QString id = obj.value("Id").toString();
-                    if (!id.isEmpty()) {
-                        iface.call("DeleteCustomShortcut", id);
-                    }
-                }
+    auto deleteMatchingFromJson = [&iface](const QString &jsonStr) {
+        const QJsonDocument doc = QJsonDocument::fromJson(jsonStr.toUtf8());
+        if (!doc.isArray()) return;
+        const QJsonArray arr = doc.array();
+        for (const QJsonValue &val : arr) {
+            const QJsonObject obj = val.toObject();
+            const QString name = obj.value("Name").toString();
+            const QString id = obj.value("Id").toString();
+            if (name == QLatin1String(kDdeShortcutName) && !id.isEmpty()) {
+                iface.call("DeleteCustomShortcut", id);
             }
         }
+    };
+
+    // Custom shortcuts in dde-daemon are type 1; check both ListShortcutsByType(1) and ListAllShortcuts()
+    QDBusReply<QString> customReply = iface.call("ListShortcutsByType", 1);
+    if (customReply.isValid()) {
+        deleteMatchingFromJson(customReply.value());
+    }
+
+    QDBusReply<QString> listReply = iface.call("ListAllShortcuts");
+    if (listReply.isValid()) {
+        deleteMatchingFromJson(listReply.value());
     }
 }
 
 bool GlobalHotkey::registerDdeHotkey(const QString &shortcut)
 {
+    m_lastError.clear();
     QDBusConnection bus = QDBusConnection::sessionBus();
     if (!bus.isConnected() || !bus.interface()->isServiceRegistered(kDdeService)) {
+        m_lastError = QStringLiteral("未检测到统信快捷键服务 (com.deepin.daemon.Keybinding)");
         qWarning() << "GlobalHotkey: DDE Keybinding service not available on session bus";
         return false;
     }
 
     const QString accel = toDdeAccel(shortcut);
     if (accel.isEmpty()) {
+        m_lastError = QStringLiteral("无效的快捷键格式");
         qWarning() << "GlobalHotkey: invalid DDE accel from:" << shortcut;
         return false;
     }
@@ -187,14 +202,16 @@ bool GlobalHotkey::registerDdeHotkey(const QString &shortcut)
 
     QDBusInterface iface(kDdeService, kDdePath, kDdeIface, bus);
     if (!iface.isValid()) {
-        qWarning() << "GlobalHotkey: DDE Keybinding interface invalid:" << iface.lastError().message();
+        m_lastError = iface.lastError().message();
+        qWarning() << "GlobalHotkey: DDE Keybinding interface invalid:" << m_lastError;
         return false;
     }
 
     const QString execCmd = QCoreApplication::applicationFilePath() + " --toggle";
     QDBusMessage reply = iface.call("AddCustomShortcut", QString::fromLatin1(kDdeShortcutName), execCmd, accel);
     if (reply.type() == QDBusMessage::ErrorMessage) {
-        qWarning() << "GlobalHotkey: DDE AddCustomShortcut failed for" << accel << ":" << reply.errorMessage();
+        m_lastError = reply.errorMessage();
+        qWarning() << "GlobalHotkey: DDE AddCustomShortcut failed for" << accel << ":" << m_lastError;
         return false;
     }
 
@@ -258,6 +275,7 @@ bool GlobalHotkey::registerX11Hotkey(const QString &shortcut)
             XUngrabKey(dpy, keycode, mods | mask, root);
         }
         XSync(dpy, False);
+        m_lastError = QStringLiteral("快捷键已被其他程序占用");
         qWarning() << "Hotkey already in use:" << shortcut;
         return false;
     }

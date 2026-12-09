@@ -339,65 +339,41 @@ bool ClipboardManager::applyToClipboard(const ClipItem &item, bool plainTextOnly
     m_ignoreHash = item.contentHash;
     m_ignoreUntilMs = now + 1500;
 
-    QHash<QString, QByteArray> wlMime;
     auto *mime = new QMimeData();
 
     if (item.type == ClipType::Image && !plainTextOnly) {
         const QString path = m_db->imageFullPath(item.imagePath);
-        QFile f(path);
-        QByteArray pngBytes;
-        if (f.open(QIODevice::ReadOnly)) {
-            pngBytes = f.readAll();
-            f.close();
-        }
-        QImage img;
-        if (!img.loadFromData(pngBytes)) {
+        QImage img(path);
+        if (img.isNull()) {
             delete mime;
             return false;
         }
         mime->setImageData(img);
-        wlMime.insert("image/png", pngBytes);
     } else if (item.type == ClipType::Files && !plainTextOnly) {
         const QStringList paths = item.text.split('\n', QString::SkipEmptyParts);
         QList<QUrl> urls;
-        QStringList uriLines;
         for (const QString &p : paths) {
-            const QUrl u = QUrl::fromLocalFile(p);
-            urls.append(u);
-            uriLines.append(u.toString());
+            urls.append(QUrl::fromLocalFile(p));
         }
         mime->setUrls(urls);
         mime->setText(item.text);
-
-        const QByteArray uriBytes = (uriLines.join("\r\n") + "\r\n").toUtf8();
-        const QByteArray txtBytes = item.text.toUtf8();
-        wlMime.insert("text/uri-list", uriBytes);
-        wlMime.insert("text/plain;charset=utf-8", txtBytes);
-        wlMime.insert("text/plain", txtBytes);
     } else {
-        const QByteArray txtBytes = item.text.toUtf8();
         mime->setText(item.text);
-        wlMime.insert("text/plain;charset=utf-8", txtBytes);
-        wlMime.insert("text/plain", txtBytes);
-        wlMime.insert("UTF8_STRING", txtBytes);
         if (!plainTextOnly && !item.html.isEmpty()) {
             mime->setHtml(item.html);
-            wlMime.insert("text/html", item.html.toUtf8());
         }
     }
 
-    if (m_waylandWatcher && m_waylandWatcher->isActive()) {
-        // Persist clipboard via zwlr_data_control so it survives hiding the QClip window
-        m_waylandWatcher->setSelection(wlMime);
+    // Always set via Qt's QClipboard while the QClip window is focused (standard wl_data_device on Wayland,
+    // X11 CLIPBOARD on X11). Keeping QClip alive in the system tray keeps Qt's data source alive after hide().
+    QClipboard *cb = QApplication::clipboard();
+    if (!cb) {
         delete mime;
-    } else {
-        QClipboard *cb = QApplication::clipboard();
-        if (!cb) {
-            delete mime;
-            return false;
-        }
-        cb->setMimeData(mime, QClipboard::Clipboard);
+        return false;
     }
+    cb->setMimeData(mime, QClipboard::Clipboard);
+    QApplication::processEvents();
+    qInfo() << "ClipboardManager: applied item id=" << item.id << "type=" << static_cast<int>(item.type);
 
     m_db->touchClip(item.id);
     return true;
