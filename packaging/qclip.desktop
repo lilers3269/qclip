@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=QClip
+GenericName=Clipboard Manager
+GenericName[zh_CN]=剪贴板管理器
+Comment=Lightweight Clipboard Manager for Linux / UOS
+Comment[zh_CN]=轻量级原生剪贴板历史管理工具
+Exec=/usr/bin/qclip
+Icon=qclip
+Terminal=false
+Categories=Utility;Qt;
+Keywords=clipboard;history;paste;copy;剪贴板;
+StartupNotify=false

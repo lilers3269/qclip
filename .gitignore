@@ -1,0 +1,9 @@
+build/
+dist/
+*.deb
+*.user
+.vscode/
+.idea/
+CMakeUserPresets.json
+.DS_Store
+Thumbs.db
