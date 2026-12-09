@@ -7,45 +7,64 @@
 
 namespace qclip {
 
-inline QIcon createAppIcon(int size = 64)
+inline QPixmap createAppPixmap(int logicalSize, qreal dpr = 2.0)
 {
-    QPixmap pm(size, size);
+    const int px = static_cast<int>(logicalSize * dpr);
+    QPixmap pm(px, px);
     pm.fill(Qt::transparent);
+    pm.setDevicePixelRatio(dpr);
 
     QPainter p(&pm);
     p.setRenderHint(QPainter::Antialiasing, true);
 
-    const qreal s = static_cast<qreal>(size);
-    const qreal pad = s * 0.08;
+    const qreal s = static_cast<qreal>(logicalSize);
+    const qreal pad = s * 0.04;
     QRectF bg(pad, pad, s - 2 * pad, s - 2 * pad);
 
     QLinearGradient grad(bg.topLeft(), bg.bottomRight());
-    grad.setColorAt(0.0, QColor("#3B82F6"));
+    grad.setColorAt(0.0, QColor("#38BDF8"));
+    grad.setColorAt(0.5, QColor("#3B82F6"));
     grad.setColorAt(1.0, QColor("#6366F1"));
     p.setPen(Qt::NoPen);
     p.setBrush(grad);
-    p.drawRoundedRect(bg, s * 0.22, s * 0.22);
+    p.drawRoundedRect(bg, s * 0.24, s * 0.24);
+
+    // Subtle inner highlight
+    p.setPen(QPen(QColor(255, 255, 255, 55), s * 0.03));
+    p.setBrush(Qt::NoBrush);
+    p.drawRoundedRect(bg.adjusted(s * 0.02, s * 0.02, -s * 0.02, -s * 0.02), s * 0.22, s * 0.22);
 
     // Clipboard body
-    QRectF board(s * 0.27, s * 0.26, s * 0.46, s * 0.54);
-    p.setBrush(QColor(255, 255, 255, 235));
-    p.drawRoundedRect(board, s * 0.08, s * 0.08);
+    p.setPen(Qt::NoPen);
+    QRectF board(s * 0.26, s * 0.27, s * 0.48, s * 0.53);
+    p.setBrush(QColor(255, 255, 255, 245));
+    p.drawRoundedRect(board, s * 0.09, s * 0.09);
 
     // Clipboard clip top
-    QRectF clip(s * 0.37, s * 0.18, s * 0.26, s * 0.13);
-    p.setBrush(QColor("#E0E7FF"));
+    QRectF clip(s * 0.37, s * 0.17, s * 0.26, s * 0.14);
+    p.setBrush(QColor("#E0F2FE"));
     p.drawRoundedRect(clip, s * 0.05, s * 0.05);
 
-    // Three content lines
-    p.setBrush(QColor("#3B82F6"));
-    p.drawRoundedRect(QRectF(s * 0.35, s * 0.41, s * 0.30, s * 0.06), s * 0.03, s * 0.03);
+    // Three sleek content bars
+    p.setBrush(QColor("#2563EB"));
+    p.drawRoundedRect(QRectF(s * 0.34, s * 0.42, s * 0.32, s * 0.065), s * 0.032, s * 0.032);
     p.setBrush(QColor("#6366F1"));
-    p.drawRoundedRect(QRectF(s * 0.35, s * 0.53, s * 0.24, s * 0.06), s * 0.03, s * 0.03);
+    p.drawRoundedRect(QRectF(s * 0.34, s * 0.54, s * 0.25, s * 0.065), s * 0.032, s * 0.032);
     p.setBrush(QColor("#93C5FD"));
-    p.drawRoundedRect(QRectF(s * 0.35, s * 0.65, s * 0.18, s * 0.06), s * 0.03, s * 0.03);
+    p.drawRoundedRect(QRectF(s * 0.34, s * 0.66, s * 0.18, s * 0.065), s * 0.032, s * 0.032);
 
     p.end();
-    return QIcon(pm);
+    return pm;
+}
+
+inline QIcon createAppIcon(int baseSize = 64)
+{
+    Q_UNUSED(baseSize);
+    QIcon icon;
+    icon.addPixmap(createAppPixmap(24, 2.0));
+    icon.addPixmap(createAppPixmap(32, 2.0));
+    icon.addPixmap(createAppPixmap(64, 2.0));
+    return icon;
 }
 
 } // namespace qclip

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euxo pipefail
 
-VERSION="${QCLIP_VERSION:-0.3.0}"
+VERSION="${QCLIP_VERSION:-0.4.0}"
 ARCH="arm64"
 
 # Debian 10 (Buster) is archived; point apt to archive.debian.org

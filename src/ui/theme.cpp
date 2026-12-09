@@ -229,10 +229,8 @@ QString buildWindowStyleSheet(const ThemePalette &p)
             color: %4;
             background: transparent;
             border: none;
-            border-radius: 7px;
-            padding: 4px 7px;
-            font-size: 12px;
-            font-weight: 600;
+            border-radius: 8px;
+            padding: 0px;
         }
         QToolButton#headerBtn:hover {
             background-color: %10;
@@ -242,25 +240,43 @@ QString buildWindowStyleSheet(const ThemePalette &p)
             background-color: %6;
             color: %13;
         }
-        QLineEdit#searchInput {
+        QToolButton#headerCloseBtn {
+            color: %4;
+            background: transparent;
+            border: none;
+            border-radius: 8px;
+            padding: 0px;
+        }
+        QToolButton#headerCloseBtn:hover {
+            background-color: %7;
+            color: #FFFFFF;
+        }
+        QFrame#searchBox {
             background-color: %8;
+            border: 1.2px solid %2;
+            border-radius: 10px;
+        }
+        QFrame#searchBox[focused="true"] {
+            border: 1.6px solid %6;
+        }
+        QLineEdit#searchInput {
+            background: transparent;
             color: %3;
-            border: 1px solid %2;
-            border-radius: 9px;
-            padding: 7px 11px;
+            border: none;
+            padding: 0px;
+            margin: 0px;
             font-size: 13px;
             selection-background-color: %6;
             selection-color: %13;
-        }
-        QLineEdit#searchInput:focus {
-            border: 1.5px solid %6;
         }
         QPushButton#filterPill {
             background-color: %9;
             color: %4;
             border: none;
-            border-radius: 11px;
-            padding: 4px 11px;
+            border-radius: 13px;
+            padding: 0px 12px;
+            min-height: 26px;
+            max-height: 26px;
             font-size: 12px;
             font-weight: 500;
         }
@@ -381,64 +397,100 @@ QString buildDialogStyleSheet(const ThemePalette &p)
             background-color: %2;
             border-right: 1px solid %5;
         }
-        QListWidget#navList {
+        QPushButton#navBtn {
             background: transparent;
-            border: none;
-            outline: none;
-            padding: 6px;
-        }
-        QListWidget#navList::item {
             color: %4;
-            padding: 9px 12px;
-            border-radius: 8px;
-            margin: 2px 0px;
+            border: none;
+            border-radius: 9px;
+            padding: 0px 12px;
+            text-align: left;
             font-size: 13px;
             font-weight: 500;
         }
-        QListWidget#navList::item:hover {
+        QPushButton#navBtn:hover {
             background-color: %7;
             color: %3;
         }
-        QListWidget#navList::item:selected {
+        QPushButton#navBtn:checked {
             background-color: %6;
             color: %11;
             font-weight: 700;
         }
+        QScrollArea#settingsScroll {
+            background: transparent;
+            border: none;
+        }
+        QWidget#settingsScrollContent {
+            background: transparent;
+        }
+        QFrame#rowDivider {
+            background-color: %5;
+            max-height: 1px;
+            min-height: 1px;
+            border: none;
+        }
         QGroupBox, QFrame#cardFrame {
             background-color: %8;
             border: 1px solid %5;
-            border-radius: 10px;
-            padding: 12px;
+            border-radius: 12px;
         }
         QLabel {
             color: %3;
+            background: transparent;
         }
         QLabel#mutedLabel {
             color: %4;
             font-size: 12px;
         }
+        QLabel#rowTitle {
+            color: %3;
+            font-size: 13px;
+            font-weight: 600;
+        }
+        QLabel#rowSubtitle {
+            color: %4;
+            font-size: 11px;
+        }
         QLabel#sectionTitle {
             color: %3;
-            font-size: 15px;
+            font-size: 16px;
             font-weight: 700;
         }
-        QLineEdit, QPlainTextEdit, QTextEdit, QSpinBox, QComboBox {
-            background-color: %8;
+        QLabel#versionPill {
+            background-color: %9;
+            color: %4;
+            border-radius: 8px;
+            padding: 4px 10px;
+            font-size: 11px;
+            font-weight: 600;
+        }
+        QLineEdit, QPlainTextEdit, QTextEdit, QComboBox {
+            background-color: %2;
             color: %3;
             border: 1px solid %5;
-            border-radius: 7px;
-            padding: 6px 9px;
+            border-radius: 8px;
+            padding: 0px 10px;
+            min-height: 34px;
             font-size: 13px;
             selection-background-color: %6;
             selection-color: %11;
         }
-        QLineEdit:focus, QPlainTextEdit:focus, QSpinBox:focus, QComboBox:focus {
+        QPlainTextEdit, QTextEdit {
+            padding: 8px 10px;
+        }
+        QLineEdit:focus, QPlainTextEdit:focus, QComboBox:focus {
             border: 1.5px solid %6;
+        }
+        QComboBox::drop-down {
+            border: none;
+            width: 24px;
         }
         QComboBox QAbstractItemView {
             background-color: %8;
             color: %3;
             border: 1px solid %5;
+            border-radius: 8px;
+            padding: 4px;
             selection-background-color: %6;
             selection-color: %11;
         }
@@ -451,8 +503,9 @@ QString buildDialogStyleSheet(const ThemePalette &p)
             background-color: %9;
             color: %3;
             border: 1px solid %5;
-            border-radius: 7px;
-            padding: 6px 14px;
+            border-radius: 8px;
+            padding: 0px 14px;
+            min-height: 32px;
             font-size: 12px;
             font-weight: 600;
         }
@@ -463,6 +516,8 @@ QString buildDialogStyleSheet(const ThemePalette &p)
             background-color: %6;
             color: %11;
             border: none;
+            min-height: 34px;
+            padding: 0px 18px;
         }
         QPushButton#primaryBtn:hover {
             background-color: %10;
@@ -476,17 +531,20 @@ QString buildDialogStyleSheet(const ThemePalette &p)
             background-color: %12;
             color: #FFFFFF;
         }
-        QPushButton#themeCard {
-            background-color: %8;
-            color: %3;
-            border: 1.5px solid %5;
-            border-radius: 9px;
-            padding: 8px 10px;
-            text-align: left;
+        QScrollBar:vertical {
+            background: transparent;
+            width: 6px;
+            margin: 2px 0px;
         }
-        QPushButton#themeCard:checked {
-            border: 2px solid %6;
-            background-color: %7;
+        QScrollBar::handle:vertical {
+            background: %5;
+            border-radius: 3px;
+            min-height: 28px;
+        }
+        QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical,
+        QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {
+            background: transparent;
+            height: 0px;
         }
         QTabWidget::pane {
             border: 1px solid %5;

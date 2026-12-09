@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.10)
-project(qclip VERSION 0.3.0 LANGUAGES C CXX)
+project(qclip VERSION 0.4.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -42,6 +42,7 @@ set(QCLIP_SOURCES
     src/platform/wayland_clipboard.cpp
     src/platform/x11_clipboard_watcher.cpp
     src/ui/theme.cpp
+    src/ui/modern_controls.cpp
     src/ui/toast_overlay.cpp
     src/ui/preview_popup.cpp
     src/ui/clip_detail_dialog.cpp
@@ -62,6 +63,8 @@ set(QCLIP_HEADERS
     src/platform/wayland_clipboard.h
     src/platform/x11_clipboard_watcher.h
     src/ui/theme.h
+    src/ui/icons.h
+    src/ui/modern_controls.h
     src/ui/toast_overlay.h
     src/ui/preview_popup.h
     src/ui/clip_detail_dialog.h

@@ -8,6 +8,7 @@
 #include "ui/clip_detail_dialog.h"
 #include "ui/clip_item_delegate.h"
 #include "ui/clip_list_model.h"
+#include "ui/icons.h"
 #include "ui/preview_popup.h"
 #include "ui/settings_dialog.h"
 #include "ui/theme.h"
@@ -20,6 +21,7 @@
 #include <QCursor>
 #include <QEasingCurve>
 #include <QEvent>
+#include <QFrame>
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QKeyEvent>
@@ -33,6 +35,7 @@
 #include <QPushButton>
 #include <QScreen>
 #include <QSizeGrip>
+#include <QStyle>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -99,12 +102,14 @@ void MainWindow::setupUi()
 
     // Header bar (draggable)
     m_headerBar = new QWidget(m_root);
+    m_headerBar->setFixedHeight(32);
     auto *headerLayout = new QHBoxLayout(m_headerBar);
     headerLayout->setContentsMargins(2, 0, 0, 0);
     headerLayout->setSpacing(6);
 
     auto *iconLbl = new QLabel(m_headerBar);
-    iconLbl->setPixmap(createAppIcon(22).pixmap(20, 20));
+    iconLbl->setPixmap(createAppPixmap(22, 2.0));
+    iconLbl->setFixedSize(22, 22);
     headerLayout->addWidget(iconLbl);
 
     auto *titleLabel = new QLabel("QClip", m_headerBar);
@@ -119,18 +124,23 @@ void MainWindow::setupUi()
 
     m_themeBtn = new QToolButton(m_headerBar);
     m_themeBtn->setObjectName("headerBtn");
-    m_themeBtn->setText(QStringLiteral("色"));
-    m_themeBtn->setToolTip(QStringLiteral("快速切换主题配色（5 套内置主题）"));
+    m_themeBtn->setFixedSize(30, 30);
+    m_themeBtn->setIconSize(QSize(16, 16));
+    m_themeBtn->setCursor(Qt::PointingHandCursor);
+    m_themeBtn->setToolTip(QStringLiteral("切换主题配色（5 套内置主题）"));
     connect(m_themeBtn, &QToolButton::clicked, this, &MainWindow::onCycleTheme);
     headerLayout->addWidget(m_themeBtn);
 
     m_pinWindowBtn = new QToolButton(m_headerBar);
     m_pinWindowBtn->setObjectName("headerBtn");
-    m_pinWindowBtn->setText(QStringLiteral("固"));
+    m_pinWindowBtn->setFixedSize(30, 30);
+    m_pinWindowBtn->setIconSize(QSize(16, 16));
     m_pinWindowBtn->setCheckable(true);
+    m_pinWindowBtn->setCursor(Qt::PointingHandCursor);
     m_pinWindowBtn->setToolTip(QStringLiteral("固定窗口（失去焦点不自动隐藏）"));
     connect(m_pinWindowBtn, &QToolButton::toggled, this, [this](bool checked) {
         m_keepOpen = checked;
+        applyTheme();
         if (m_toast) {
             m_toast->showMessage(
                 checked ? QStringLiteral("窗口已固定") : QStringLiteral("已取消固定窗口"),
@@ -141,28 +151,46 @@ void MainWindow::setupUi()
 
     m_settingsBtn = new QToolButton(m_headerBar);
     m_settingsBtn->setObjectName("headerBtn");
-    m_settingsBtn->setText(QStringLiteral("设"));
+    m_settingsBtn->setFixedSize(30, 30);
+    m_settingsBtn->setIconSize(QSize(16, 16));
+    m_settingsBtn->setCursor(Qt::PointingHandCursor);
     m_settingsBtn->setToolTip(QStringLiteral("打开设置中心"));
     connect(m_settingsBtn, &QToolButton::clicked, this, &MainWindow::openSettings);
     headerLayout->addWidget(m_settingsBtn);
 
-    auto *closeBtn = new QToolButton(m_headerBar);
-    closeBtn->setObjectName("headerBtn");
-    closeBtn->setText(QStringLiteral("×"));
-    closeBtn->setToolTip(QStringLiteral("隐藏窗口 (Esc)"));
-    connect(closeBtn, &QToolButton::clicked, this, &MainWindow::hidePopup);
-    headerLayout->addWidget(closeBtn);
+    m_closeBtn = new QToolButton(m_headerBar);
+    m_closeBtn->setObjectName("headerCloseBtn");
+    m_closeBtn->setFixedSize(30, 30);
+    m_closeBtn->setIconSize(QSize(15, 15));
+    m_closeBtn->setCursor(Qt::PointingHandCursor);
+    m_closeBtn->setToolTip(QStringLiteral("隐藏窗口 (Esc)"));
+    connect(m_closeBtn, &QToolButton::clicked, this, &MainWindow::hidePopup);
+    headerLayout->addWidget(m_closeBtn);
 
     mainLayout->addWidget(m_headerBar);
 
-    // Search input
-    m_searchInput = new QLineEdit(m_root);
+    // Raycast/Spotlight-style non-clipping search container
+    m_searchBox = new QFrame(m_root);
+    m_searchBox->setObjectName("searchBox");
+    m_searchBox->setFixedHeight(38);
+    m_searchBox->setProperty("focused", false);
+    auto *searchLay = new QHBoxLayout(m_searchBox);
+    searchLay->setContentsMargins(11, 0, 8, 0);
+    searchLay->setSpacing(8);
+
+    m_searchIconLbl = new QLabel(m_searchBox);
+    m_searchIconLbl->setFixedSize(16, 16);
+    searchLay->addWidget(m_searchIconLbl);
+
+    m_searchInput = new QLineEdit(m_searchBox);
     m_searchInput->setObjectName("searchInput");
     m_searchInput->setClearButtonEnabled(true);
     m_searchInput->setPlaceholderText(QStringLiteral("搜索正文、备注或标签... (Space预览 · Ctrl+I详情)"));
     m_searchInput->installEventFilter(this);
     connect(m_searchInput, &QLineEdit::textChanged, this, &MainWindow::refreshList);
-    mainLayout->addWidget(m_searchInput);
+    searchLay->addWidget(m_searchInput, 1);
+
+    mainLayout->addWidget(m_searchBox);
 
     // Filter pills + Tag filter dropdown
     auto *filterRow = new QHBoxLayout();
@@ -242,12 +270,14 @@ void MainWindow::setupUi()
     footerRow->addWidget(m_footerHint);
     footerRow->addStretch();
 
-    auto *clearBtn = new QPushButton(QStringLiteral("清空历史"), m_root);
-    clearBtn->setObjectName("clearBtn");
-    clearBtn->setFocusPolicy(Qt::NoFocus);
-    clearBtn->setToolTip(QStringLiteral("清空普通历史记录（保留置顶和收藏）"));
-    connect(clearBtn, &QPushButton::clicked, this, &MainWindow::onClearHistory);
-    footerRow->addWidget(clearBtn);
+    m_clearBtn = new QPushButton(QStringLiteral(" 清空"), m_root);
+    m_clearBtn->setObjectName("clearBtn");
+    m_clearBtn->setIconSize(QSize(13, 13));
+    m_clearBtn->setCursor(Qt::PointingHandCursor);
+    m_clearBtn->setFocusPolicy(Qt::NoFocus);
+    m_clearBtn->setToolTip(QStringLiteral("清空普通历史记录（保留置顶和收藏）"));
+    connect(m_clearBtn, &QPushButton::clicked, this, &MainWindow::onClearHistory);
+    footerRow->addWidget(m_clearBtn);
 
     auto *grip = new QSizeGrip(m_root);
     grip->setFixedSize(12, 12);
@@ -302,6 +332,31 @@ void MainWindow::applyTheme()
     m_delegate->setRowDensity(m_settings->rowDensity());
     if (m_toast) m_toast->setPalette(pal);
     if (m_previewPopup) m_previewPopup->setPalette(pal);
+
+    // Update Retina @2x vector icons to match current theme
+    const QColor iconColor = pal.textSecondary;
+    const QColor activeOnAccent = (pal.dark && pal.accent.lightness() > 165) ? QColor("#0B1220") : QColor("#FFFFFF");
+    if (m_themeBtn) {
+        m_themeBtn->setIcon(makeVectorIcon(VectorIcon::Palette, 16, iconColor));
+    }
+    if (m_pinWindowBtn) {
+        m_pinWindowBtn->setIcon(makeVectorIcon(
+            m_keepOpen ? VectorIcon::PinFilled : VectorIcon::Pin,
+            16,
+            m_keepOpen ? activeOnAccent : iconColor));
+    }
+    if (m_settingsBtn) {
+        m_settingsBtn->setIcon(makeVectorIcon(VectorIcon::Settings, 16, iconColor));
+    }
+    if (m_closeBtn) {
+        m_closeBtn->setIcon(makeVectorIcon(VectorIcon::Close, 15, iconColor));
+    }
+    if (m_searchIconLbl) {
+        m_searchIconLbl->setPixmap(renderVectorPixmap(VectorIcon::Search, 15, pal.textMuted));
+    }
+    if (m_clearBtn) {
+        m_clearBtn->setIcon(makeVectorIcon(VectorIcon::Trash, 13, pal.textMuted));
+    }
 
     if (!m_hidingAnimated) {
         setWindowOpacity(m_settings->windowOpacity() / 100.0);
@@ -824,6 +879,14 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *e)
             }
         }
         return false;
+    }
+
+    if (watched == m_searchInput && (e->type() == QEvent::FocusIn || e->type() == QEvent::FocusOut)) {
+        if (m_searchBox) {
+            m_searchBox->setProperty("focused", e->type() == QEvent::FocusIn);
+            m_searchBox->style()->unpolish(m_searchBox);
+            m_searchBox->style()->polish(m_searchBox);
+        }
     }
 
     if ((watched == m_searchInput || watched == m_listView) && e->type() == QEvent::KeyPress) {

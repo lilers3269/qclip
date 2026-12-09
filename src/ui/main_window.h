@@ -9,6 +9,7 @@
 class QAction;
 class QButtonGroup;
 class QComboBox;
+class QFrame;
 class QLabel;
 class QLineEdit;
 class QListView;
@@ -89,7 +90,11 @@ private:
     QToolButton *m_themeBtn = nullptr;
     QToolButton *m_pinWindowBtn = nullptr;
     QToolButton *m_settingsBtn = nullptr;
+    QToolButton *m_closeBtn = nullptr;
+    QFrame *m_searchBox = nullptr;
+    QLabel *m_searchIconLbl = nullptr;
     QLineEdit *m_searchInput = nullptr;
+    QPushButton *m_clearBtn = nullptr;
     QButtonGroup *m_filterGroup = nullptr;
     QComboBox *m_tagFilterCombo = nullptr;
     QListView *m_listView = nullptr;
