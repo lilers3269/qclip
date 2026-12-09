@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.10)
-project(qclip VERSION 0.5.0 LANGUAGES C CXX)
+project(qclip VERSION 0.5.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -32,24 +32,6 @@ add_custom_command(
     COMMENT "Generating wlr-data-control protocol code"
 )
 
-set(PLASMA_SHELL_XML "${CMAKE_CURRENT_SOURCE_DIR}/src/platform/protocols/plasma-shell.xml")
-set(PLASMA_SHELL_H "${CMAKE_CURRENT_BINARY_DIR}/plasma-shell-client-protocol.h")
-set(PLASMA_SHELL_C "${CMAKE_CURRENT_BINARY_DIR}/plasma-shell-protocol.c")
-
-add_custom_command(
-    OUTPUT "${PLASMA_SHELL_H}"
-    COMMAND "${WAYLAND_SCANNER}" client-header "${PLASMA_SHELL_XML}" "${PLASMA_SHELL_H}"
-    DEPENDS "${PLASMA_SHELL_XML}"
-    COMMENT "Generating plasma-shell client header"
-)
-
-add_custom_command(
-    OUTPUT "${PLASMA_SHELL_C}"
-    COMMAND "${WAYLAND_SCANNER}" private-code "${PLASMA_SHELL_XML}" "${PLASMA_SHELL_C}"
-    DEPENDS "${PLASMA_SHELL_XML}"
-    COMMENT "Generating plasma-shell protocol code"
-)
-
 set(QCLIP_SOURCES
     src/main.cpp
     src/core/database.cpp
@@ -71,7 +53,6 @@ set(QCLIP_SOURCES
     src/ui/main_window.cpp
     src/ui/settings_dialog.cpp
     "${WLR_DATA_CONTROL_C}"
-    "${PLASMA_SHELL_C}"
 )
 
 set(QCLIP_HEADERS
@@ -98,7 +79,6 @@ set(QCLIP_HEADERS
     src/ui/main_window.h
     src/ui/settings_dialog.h
     "${WLR_DATA_CONTROL_H}"
-    "${PLASMA_SHELL_H}"
 )
 
 add_executable(qclip ${QCLIP_SOURCES} ${QCLIP_HEADERS})
@@ -106,7 +86,6 @@ add_executable(qclip ${QCLIP_SOURCES} ${QCLIP_HEADERS})
 target_include_directories(qclip PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${CMAKE_CURRENT_BINARY_DIR}
-    ${Qt5Gui_PRIVATE_INCLUDE_DIRS}
     ${X11_DEPS_INCLUDE_DIRS}
     ${WAYLAND_DEPS_INCLUDE_DIRS}
 )

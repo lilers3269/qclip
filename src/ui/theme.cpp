@@ -214,7 +214,6 @@ QString buildWindowStyleSheet(const ThemePalette &p, int radius, bool hasBgImage
             color: %3;
             font-size: 14px;
             font-weight: 700;
-            letter-spacing: 0.3px;
         }
         QLabel#countLabel {
             color: %4;
