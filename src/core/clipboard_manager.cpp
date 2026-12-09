@@ -122,6 +122,26 @@ void ClipboardManager::saveCapturedItem(ClipItem &item)
 {
     if (item.contentHash.isEmpty()) return;
 
+    // App blacklist check
+    if (!item.sourceApp.isEmpty()) {
+        const QString appLower = item.sourceApp.toLower();
+        for (const QString &blocked : m_settings->appBlacklistList()) {
+            if (appLower.contains(blocked)) {
+                return;
+            }
+        }
+    }
+
+    // Keyword blacklist check
+    if (!item.text.isEmpty()) {
+        const QString textLower = item.text.toLower();
+        for (const QString &kw : m_settings->keywordBlacklistList()) {
+            if (textLower.contains(kw)) {
+                return;
+            }
+        }
+    }
+
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     if (item.contentHash == m_ignoreHash && now < m_ignoreUntilMs) {
         return;
@@ -142,7 +162,7 @@ void ClipboardManager::onBackgroundCaptured(const CapturedClipboardData &data)
     item.updatedAt = now;
 
     // 1. File list (text/uri-list)
-    if (data.mimeData.contains("text/uri-list")) {
+    if (m_settings->captureFiles() && data.mimeData.contains("text/uri-list")) {
         const QString raw = QString::fromUtf8(data.mimeData.value("text/uri-list"));
         const QStringList lines = raw.split(QRegularExpression("[\r\n]+"), QString::SkipEmptyParts);
         QStringList localPaths;
@@ -220,13 +240,13 @@ void ClipboardManager::onBackgroundCaptured(const CapturedClipboardData &data)
     }
 
     // 3. Text / HTML
-    if (data.mimeData.contains("text/plain")) {
+    if (m_settings->captureText() && data.mimeData.contains("text/plain")) {
         const QString text = QString::fromUtf8(data.mimeData.value("text/plain"));
         if (text.trimmed().isEmpty()) return;
 
         item.type = detectTextType(text);
         item.text = text;
-        if (data.mimeData.contains("text/html")) {
+        if (m_settings->captureHtml() && data.mimeData.contains("text/html")) {
             const QByteArray htmlRaw = data.mimeData.value("text/html");
             if (htmlRaw.size() <= 256 * 1024) {
                 item.html = QString::fromUtf8(htmlRaw);
@@ -259,7 +279,7 @@ void ClipboardManager::processClipboard()
     }
 
     // 1. Local file list (text/uri-list)
-    if (mime->hasUrls()) {
+    if (m_settings->captureFiles() && mime->hasUrls()) {
         QStringList localPaths;
         for (const QUrl &url : mime->urls()) {
             if (url.isLocalFile()) {
@@ -318,14 +338,14 @@ void ClipboardManager::processClipboard()
     }
 
     // 3. Text / HTML / Link / Color
-    if (item.contentHash.isEmpty() && mime->hasText()) {
+    if (item.contentHash.isEmpty() && m_settings->captureText() && mime->hasText()) {
         const QString text = mime->text();
         if (text.trimmed().isEmpty()) {
             return;
         }
         item.type = detectTextType(text);
         item.text = text;
-        if (mime->hasHtml()) {
+        if (m_settings->captureHtml() && mime->hasHtml()) {
             const QString html = mime->html();
             if (html.toUtf8().size() <= 256 * 1024) {
                 item.html = html;
@@ -380,7 +400,9 @@ bool ClipboardManager::applyToClipboard(const ClipItem &item, bool plainTextOnly
     QApplication::processEvents();
     qInfo() << "ClipboardManager: applied item id=" << item.id << "type=" << static_cast<int>(item.type);
 
-    m_db->touchClip(item.id);
+    if (m_settings->moveToTopOnCopy()) {
+        m_db->touchClip(item.id);
+    }
     return true;
 }
 

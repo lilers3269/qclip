@@ -26,7 +26,12 @@ enum class VectorIcon {
     Folder,
     Download,
     Upload,
-    Check
+    Check,
+    Sliders,
+    Shield,
+    Info,
+    Image,
+    Volume
 };
 
 // Renders crisp Retina (@2x DPR) Lucide-style stroke icons with zero font/emoji dependency
@@ -179,6 +184,59 @@ inline QPixmap renderVectorPixmap(VectorIcon icon, int logicalSize, const QColor
     case VectorIcon::Check: {
         p.drawLine(QPointF(5.5, 12.5), QPointF(10.0, 17.0));
         p.drawLine(QPointF(10.0, 17.0), QPointF(18.5, 7.5));
+        break;
+    }
+    case VectorIcon::Sliders: {
+        p.drawLine(QPointF(4.0, 7.0), QPointF(20.0, 7.0));
+        p.drawLine(QPointF(4.0, 12.0), QPointF(20.0, 12.0));
+        p.drawLine(QPointF(4.0, 17.0), QPointF(20.0, 17.0));
+        p.setBrush(color);
+        p.drawEllipse(QPointF(9.0, 7.0), 2.1, 2.1);
+        p.drawEllipse(QPointF(15.0, 12.0), 2.1, 2.1);
+        p.drawEllipse(QPointF(10.5, 17.0), 2.1, 2.1);
+        break;
+    }
+    case VectorIcon::Shield: {
+        QPainterPath path;
+        path.moveTo(12.0, 3.5);
+        path.lineTo(19.0, 6.5);
+        path.lineTo(19.0, 12.0);
+        path.quadTo(19.0, 17.5, 12.0, 20.5);
+        path.quadTo(5.0, 17.5, 5.0, 12.0);
+        path.lineTo(5.0, 6.5);
+        path.closeSubpath();
+        p.drawPath(path);
+        break;
+    }
+    case VectorIcon::Info: {
+        p.drawEllipse(QPointF(12.0, 12.0), 8.5, 8.5);
+        p.drawLine(QPointF(12.0, 11.0), QPointF(12.0, 16.5));
+        p.setPen(Qt::NoPen);
+        p.setBrush(color);
+        p.drawEllipse(QPointF(12.0, 8.0), 1.3, 1.3);
+        break;
+    }
+    case VectorIcon::Image: {
+        p.drawRoundedRect(QRectF(3.5, 4.5, 17.0, 15.0), 2.5, 2.5);
+        p.drawEllipse(QPointF(9.0, 9.5), 1.6, 1.6);
+        p.drawLine(QPointF(4.5, 17.5), QPointF(10.0, 12.5));
+        p.drawLine(QPointF(10.0, 12.5), QPointF(13.5, 15.5));
+        p.drawLine(QPointF(13.5, 15.5), QPointF(16.0, 13.0));
+        p.drawLine(QPointF(16.0, 13.0), QPointF(19.5, 17.5));
+        break;
+    }
+    case VectorIcon::Volume: {
+        QPainterPath spk;
+        spk.moveTo(4.0, 9.5);
+        spk.lineTo(8.0, 9.5);
+        spk.lineTo(12.5, 5.5);
+        spk.lineTo(12.5, 18.5);
+        spk.lineTo(8.0, 14.5);
+        spk.lineTo(4.0, 14.5);
+        spk.closeSubpath();
+        p.drawPath(spk);
+        p.drawArc(QRectF(13.0, 8.5, 4.5, 7.0), -60 * 16, 120 * 16);
+        p.drawArc(QRectF(14.5, 6.0, 6.5, 12.0), -60 * 16, 120 * 16);
         break;
     }
     }

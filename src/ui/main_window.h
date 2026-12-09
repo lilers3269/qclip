@@ -1,7 +1,9 @@
 #pragma once
 
 #include "core/clip_item.h"
+#include "core/settings.h"
 
+#include <QPixmap>
 #include <QSystemTrayIcon>
 #include <QTimer>
 #include <QWidget>
@@ -24,6 +26,7 @@ class ClipboardManager;
 class ClipItemDelegate;
 class ClipListModel;
 class Database;
+class EdgeDockHandle;
 class GlobalHotkey;
 class PreviewPopup;
 class Settings;
@@ -37,7 +40,7 @@ public:
                ClipboardManager *clipboard,
                GlobalHotkey *hotkey,
                QWidget *parent = nullptr);
-    ~MainWindow() override = default;
+    ~MainWindow() override;
 
 public slots:
     void showPopup();
@@ -50,6 +53,9 @@ public slots:
 protected:
     bool event(QEvent *e) override;
     bool eventFilter(QObject *watched, QEvent *e) override;
+    void paintEvent(QPaintEvent *e) override;
+    void enterEvent(QEvent *e) override;
+    void leaveEvent(QEvent *e) override;
     void mousePressEvent(QMouseEvent *e) override;
     void mouseMoveEvent(QMouseEvent *e) override;
     void mouseReleaseEvent(QMouseEvent *e) override;
@@ -64,17 +70,23 @@ private slots:
     void onSettingsChanged();
     void onHoverPreviewTimeout();
     void onCycleTheme();
+    void onEdgeTriggered();
+    void onEdgeHideTimeout();
 
 private:
     void setupUi();
     void setupTray();
-    void positionWindow();
+    QPoint computeTargetPos(bool forEdgeDock) const;
+    void applyWindowPosition(bool forEdgeDock);
+    void syncEdgeDockHandle();
+    void executeMouseAction(MouseAction action, int row);
     void pasteRow(int row, bool plainTextOnly, bool copyOnly);
     void openDetailForRow(int row);
     void togglePreviewForRow(int row);
     void moveSelection(int delta);
     void refreshTagCombo();
     void updateEmptyState();
+    void showToast(const QString &msg, int durationMs = 1200);
     void registerCurrentHotkey(bool showNoticeOnFail);
 
     Database *m_db;
@@ -102,13 +114,18 @@ private:
     ClipItemDelegate *m_delegate = nullptr;
     ToastOverlay *m_toast = nullptr;
     PreviewPopup *m_previewPopup = nullptr;
+    EdgeDockHandle *m_edgeHandle = nullptr;
     QPropertyAnimation *m_windowFadeAnim = nullptr;
     QTimer m_hoverTimer;
+    QTimer m_edgeHideTimer;
 
     QSystemTrayIcon *m_trayIcon = nullptr;
     QMenu *m_trayMenu = nullptr;
     QAction *m_pauseAction = nullptr;
     QAction *m_showAction = nullptr;
+
+    QString m_loadedBgPath;
+    QPixmap m_bgPixmap;
 
     FilterMode m_filterMode = FilterMode::All;
     QString m_tagFilter;
@@ -117,6 +134,7 @@ private:
     bool m_keepOpen = false;
     bool m_inModalDialog = false;
     bool m_hidingAnimated = false;
+    bool m_openedFromEdge = false;
     bool m_dragging = false;
     QPoint m_dragOffset;
 

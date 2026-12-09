@@ -192,11 +192,14 @@ QPair<QColor, QColor> tagColors(const QString &tag, bool dark)
                 : qMakePair(lightBgs[idx], lightFgs[idx]);
 }
 
-QString buildWindowStyleSheet(const ThemePalette &p)
+QString buildWindowStyleSheet(const ThemePalette &p, int radius, bool hasBgImage)
 {
     const QString scrollHandle = p.dark ? "#354666" : "#C5CEDE";
     const QString scrollHandleHover = p.dark ? "#4C628A" : "#9BA8BF";
-    const QString inputBg = p.cardBg.name();
+    const QString inputBg = hasBgImage
+        ? (p.dark ? "rgba(22, 30, 48, 210)" : "rgba(255, 255, 255, 220)")
+        : p.cardBg.name();
+    const QString rootBg = hasBgImage ? "transparent" : p.windowBg.name();
     const QString pillBg = p.badgeBg.name();
     const QString pillHover = p.cardHoverBg.name();
     const QString accentText = p.dark && p.accent.lightness() > 165 ? "#0B1220" : "#FFFFFF";
@@ -205,7 +208,7 @@ QString buildWindowStyleSheet(const ThemePalette &p)
         QWidget#rootContainer {
             background-color: %1;
             border: 1px solid %2;
-            border-radius: 14px;
+            border-radius: %14px;
         }
         QLabel#titleLabel {
             color: %3;
@@ -370,7 +373,7 @@ QString buildWindowStyleSheet(const ThemePalette &p)
             margin: 4px 8px;
         }
     )")
-        .arg(p.windowBg.name())          // %1
+        .arg(rootBg)                     // %1
         .arg(p.windowBorder.name())      // %2
         .arg(p.textPrimary.name())       // %3
         .arg(p.textSecondary.name())     // %4
@@ -382,7 +385,8 @@ QString buildWindowStyleSheet(const ThemePalette &p)
         .arg(pillHover)                  // %10
         .arg(scrollHandle)               // %11
         .arg(scrollHandleHover)          // %12
-        .arg(accentText);                // %13
+        .arg(accentText)                 // %13
+        .arg(radius);                    // %14
 }
 
 QString buildDialogStyleSheet(const ThemePalette &p)
@@ -401,11 +405,25 @@ QString buildDialogStyleSheet(const ThemePalette &p)
             background: transparent;
             color: %4;
             border: none;
+            outline: none;
             border-radius: 9px;
             padding: 0px 12px;
             text-align: left;
             font-size: 13px;
             font-weight: 500;
+        }
+        QPushButton#navBtn:focus {
+            border: none;
+            outline: none;
+        }
+        QFrame#statTile {
+            background-color: %9;
+            border: none;
+            border-radius: 10px;
+        }
+        QFrame#statTile QLabel {
+            background: transparent;
+            border: none;
         }
         QPushButton#navBtn:hover {
             background-color: %7;
@@ -503,6 +521,7 @@ QString buildDialogStyleSheet(const ThemePalette &p)
             background-color: %9;
             color: %3;
             border: 1px solid %5;
+            outline: none;
             border-radius: 8px;
             padding: 0px 14px;
             min-height: 32px;

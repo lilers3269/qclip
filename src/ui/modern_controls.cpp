@@ -19,6 +19,7 @@ ToggleSwitch::ToggleSwitch(QWidget *parent)
     : QAbstractButton(parent)
 {
     setCheckable(true);
+    setFocusPolicy(Qt::NoFocus);
     setCursor(Qt::PointingHandCursor);
     setFixedSize(42, 24);
 
@@ -118,6 +119,7 @@ NumberStepper::NumberStepper(int minVal, int maxVal, int step, const QString &su
 
     m_minusBtn = new QToolButton(this);
     m_minusBtn->setObjectName("stepperBtn");
+    m_minusBtn->setFocusPolicy(Qt::NoFocus);
     m_minusBtn->setFixedSize(28, 28);
     m_minusBtn->setCursor(Qt::PointingHandCursor);
     m_minusBtn->setAutoRepeat(true);
@@ -134,6 +136,7 @@ NumberStepper::NumberStepper(int minVal, int maxVal, int step, const QString &su
 
     m_plusBtn = new QToolButton(this);
     m_plusBtn->setObjectName("stepperBtn");
+    m_plusBtn->setFocusPolicy(Qt::NoFocus);
     m_plusBtn->setFixedSize(28, 28);
     m_plusBtn->setCursor(Qt::PointingHandCursor);
     m_plusBtn->setAutoRepeat(true);
@@ -244,6 +247,7 @@ void SegmentedControl::setOptions(const QList<QPair<QString, int>> &options)
         auto *btn = new QPushButton(options.at(i).first, this);
         btn->setObjectName("segBtn");
         btn->setCheckable(true);
+        btn->setFocusPolicy(Qt::NoFocus);
         btn->setCursor(Qt::PointingHandCursor);
         btn->setFixedHeight(28);
         btn->setProperty("segData", options.at(i).second);
@@ -286,6 +290,7 @@ void SegmentedControl::setPaletteColors(const ThemePalette &p)
             background: transparent;
             color: %3;
             border: none;
+            outline: none;
             border-radius: 6px;
             padding: 0px 10px;
             font-size: 12px;

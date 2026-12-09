@@ -3,11 +3,14 @@
 #include "core/database.h"
 #include "core/settings.h"
 #include "platform/global_hotkey.h"
+#include "platform/sound_player.h"
+#include "platform/wayland_window_helper.h"
 #include "platform/x11_helper.h"
 #include "ui/app_icon.h"
 #include "ui/clip_detail_dialog.h"
 #include "ui/clip_item_delegate.h"
 #include "ui/clip_list_model.h"
+#include "ui/edge_dock_handle.h"
 #include "ui/icons.h"
 #include "ui/preview_popup.h"
 #include "ui/settings_dialog.h"
@@ -31,6 +34,8 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QMouseEvent>
+#include <QPainter>
+#include <QPainterPath>
 #include <QPropertyAnimation>
 #include <QPushButton>
 #include <QScreen>
@@ -64,12 +69,16 @@ MainWindow::MainWindow(Database *db,
     setupUi();
     setupTray();
 
+    m_edgeHandle = new EdgeDockHandle(nullptr);
+    connect(m_edgeHandle, &EdgeDockHandle::triggered, this, &MainWindow::onEdgeTriggered);
+
     m_windowFadeAnim = new QPropertyAnimation(this, "windowOpacity", this);
     m_windowFadeAnim->setEasingCurve(QEasingCurve::OutCubic);
     connect(m_windowFadeAnim, &QPropertyAnimation::finished, this, [this]() {
         if (m_hidingAnimated) {
             m_hidingAnimated = false;
             QWidget::hide();
+            syncEdgeDockHandle();
         }
     });
 
@@ -77,14 +86,33 @@ MainWindow::MainWindow(Database *db,
     m_hoverTimer.setInterval(420);
     connect(&m_hoverTimer, &QTimer::timeout, this, &MainWindow::onHoverPreviewTimeout);
 
+    m_edgeHideTimer.setSingleShot(true);
+    connect(&m_edgeHideTimer, &QTimer::timeout, this, &MainWindow::onEdgeHideTimeout);
+
     applyTheme();
     refreshList();
+    syncEdgeDockHandle();
 
     connect(m_db, &Database::dataChanged, this, &MainWindow::refreshList);
     connect(m_settings, &Settings::changed, this, &MainWindow::onSettingsChanged);
     connect(m_hotkey, &GlobalHotkey::activated, this, &MainWindow::togglePopup);
+    connect(m_clipboard, &ClipboardManager::itemCaptured, this, [this](const ClipItem &) {
+        if (m_settings->soundEnabled()) {
+            SoundPlayer::play(SoundPlayer::Tone::Capture);
+        }
+    });
 
     registerCurrentHotkey(true);
+}
+
+MainWindow::~MainWindow()
+{
+    WaylandWindowHelper::releaseWidget(this);
+    if (m_edgeHandle) {
+        WaylandWindowHelper::releaseWidget(m_edgeHandle);
+        delete m_edgeHandle;
+        m_edgeHandle = nullptr;
+    }
 }
 
 void MainWindow::setupUi()
@@ -124,6 +152,7 @@ void MainWindow::setupUi()
 
     m_themeBtn = new QToolButton(m_headerBar);
     m_themeBtn->setObjectName("headerBtn");
+    m_themeBtn->setFocusPolicy(Qt::NoFocus);
     m_themeBtn->setFixedSize(30, 30);
     m_themeBtn->setIconSize(QSize(16, 16));
     m_themeBtn->setCursor(Qt::PointingHandCursor);
@@ -133,24 +162,22 @@ void MainWindow::setupUi()
 
     m_pinWindowBtn = new QToolButton(m_headerBar);
     m_pinWindowBtn->setObjectName("headerBtn");
+    m_pinWindowBtn->setFocusPolicy(Qt::NoFocus);
     m_pinWindowBtn->setFixedSize(30, 30);
     m_pinWindowBtn->setIconSize(QSize(16, 16));
     m_pinWindowBtn->setCheckable(true);
     m_pinWindowBtn->setCursor(Qt::PointingHandCursor);
-    m_pinWindowBtn->setToolTip(QStringLiteral("固定窗口（失去焦点不自动隐藏）"));
+    m_pinWindowBtn->setToolTip(QStringLiteral("固定窗口（失去焦点/移出边缘不自动隐藏）"));
     connect(m_pinWindowBtn, &QToolButton::toggled, this, [this](bool checked) {
         m_keepOpen = checked;
         applyTheme();
-        if (m_toast) {
-            m_toast->showMessage(
-                checked ? QStringLiteral("窗口已固定") : QStringLiteral("已取消固定窗口"),
-                m_settings->animationsEnabled(), 1100);
-        }
+        showToast(checked ? QStringLiteral("窗口已固定") : QStringLiteral("已取消固定窗口"), 1100);
     });
     headerLayout->addWidget(m_pinWindowBtn);
 
     m_settingsBtn = new QToolButton(m_headerBar);
     m_settingsBtn->setObjectName("headerBtn");
+    m_settingsBtn->setFocusPolicy(Qt::NoFocus);
     m_settingsBtn->setFixedSize(30, 30);
     m_settingsBtn->setIconSize(QSize(16, 16));
     m_settingsBtn->setCursor(Qt::PointingHandCursor);
@@ -160,6 +187,7 @@ void MainWindow::setupUi()
 
     m_closeBtn = new QToolButton(m_headerBar);
     m_closeBtn->setObjectName("headerCloseBtn");
+    m_closeBtn->setFocusPolicy(Qt::NoFocus);
     m_closeBtn->setFixedSize(30, 30);
     m_closeBtn->setIconSize(QSize(15, 15));
     m_closeBtn->setCursor(Qt::PointingHandCursor);
@@ -169,7 +197,7 @@ void MainWindow::setupUi()
 
     mainLayout->addWidget(m_headerBar);
 
-    // Raycast/Spotlight-style non-clipping search container
+    // Non-clipping Spotlight search box
     m_searchBox = new QFrame(m_root);
     m_searchBox->setObjectName("searchBox");
     m_searchBox->setFixedHeight(38);
@@ -213,6 +241,7 @@ void MainWindow::setupUi()
         auto *btn = new QPushButton(QString::fromUtf8(f.label), m_root);
         btn->setObjectName("filterPill");
         btn->setCheckable(true);
+        btn->setCursor(Qt::PointingHandCursor);
         btn->setFocusPolicy(Qt::NoFocus);
         if (f.mode == FilterMode::All) btn->setChecked(true);
         m_filterGroup->addButton(btn, static_cast<int>(f.mode));
@@ -253,7 +282,7 @@ void MainWindow::setupUi()
     connect(m_listView, &QListView::customContextMenuRequested, this, &MainWindow::onShowContextMenu);
     mainLayout->addWidget(m_listView, 1);
 
-    // Empty state overlay label inside listView
+    // Empty state overlay label
     m_emptyLabel = new QLabel(m_listView);
     m_emptyLabel->setAlignment(Qt::AlignCenter);
     m_emptyLabel->setWordWrap(true);
@@ -285,7 +314,6 @@ void MainWindow::setupUi()
 
     mainLayout->addLayout(footerRow);
 
-    // Toast overlay & hover preview popup
     m_toast = new ToastOverlay(m_root);
     m_previewPopup = new PreviewPopup(m_db, this);
 }
@@ -324,39 +352,46 @@ void MainWindow::setupTray()
     m_trayIcon->show();
 }
 
+void MainWindow::showToast(const QString &msg, int durationMs)
+{
+    if (m_toast && m_settings->toastEnabled()) {
+        m_toast->showMessage(msg, m_settings->animationsEnabled(), durationMs);
+    }
+}
+
 void MainWindow::applyTheme()
 {
     const ThemePalette pal = getThemePalette(m_settings->themePreset());
-    setStyleSheet(buildWindowStyleSheet(pal));
+
+    // Reload custom background image if path changed
+    const QString bgPath = m_settings->backgroundImagePath();
+    if (bgPath != m_loadedBgPath) {
+        m_loadedBgPath = bgPath;
+        m_bgPixmap = bgPath.isEmpty() ? QPixmap() : QPixmap(bgPath);
+    }
+    const bool hasBg = !m_bgPixmap.isNull();
+
+    setStyleSheet(buildWindowStyleSheet(pal, m_settings->windowRadius(), hasBg));
     m_delegate->setPalette(pal);
     m_delegate->setRowDensity(m_settings->rowDensity());
+    m_delegate->setFontSize(m_settings->fontSize());
+    m_delegate->setHasBackgroundImage(hasBg);
     if (m_toast) m_toast->setPalette(pal);
     if (m_previewPopup) m_previewPopup->setPalette(pal);
+    if (m_edgeHandle) m_edgeHandle->setPalette(pal);
 
-    // Update Retina @2x vector icons to match current theme
     const QColor iconColor = pal.textSecondary;
     const QColor activeOnAccent = (pal.dark && pal.accent.lightness() > 165) ? QColor("#0B1220") : QColor("#FFFFFF");
-    if (m_themeBtn) {
-        m_themeBtn->setIcon(makeVectorIcon(VectorIcon::Palette, 16, iconColor));
-    }
+    if (m_themeBtn) m_themeBtn->setIcon(makeVectorIcon(VectorIcon::Palette, 16, iconColor));
     if (m_pinWindowBtn) {
         m_pinWindowBtn->setIcon(makeVectorIcon(
             m_keepOpen ? VectorIcon::PinFilled : VectorIcon::Pin,
-            16,
-            m_keepOpen ? activeOnAccent : iconColor));
+            16, m_keepOpen ? activeOnAccent : iconColor));
     }
-    if (m_settingsBtn) {
-        m_settingsBtn->setIcon(makeVectorIcon(VectorIcon::Settings, 16, iconColor));
-    }
-    if (m_closeBtn) {
-        m_closeBtn->setIcon(makeVectorIcon(VectorIcon::Close, 15, iconColor));
-    }
-    if (m_searchIconLbl) {
-        m_searchIconLbl->setPixmap(renderVectorPixmap(VectorIcon::Search, 15, pal.textMuted));
-    }
-    if (m_clearBtn) {
-        m_clearBtn->setIcon(makeVectorIcon(VectorIcon::Trash, 13, pal.textMuted));
-    }
+    if (m_settingsBtn) m_settingsBtn->setIcon(makeVectorIcon(VectorIcon::Settings, 16, iconColor));
+    if (m_closeBtn) m_closeBtn->setIcon(makeVectorIcon(VectorIcon::Close, 15, iconColor));
+    if (m_searchIconLbl) m_searchIconLbl->setPixmap(renderVectorPixmap(VectorIcon::Search, 15, pal.textMuted));
+    if (m_clearBtn) m_clearBtn->setIcon(makeVectorIcon(VectorIcon::Trash, 13, pal.textMuted));
 
     if (!m_hidingAnimated) {
         setWindowOpacity(m_settings->windowOpacity() / 100.0);
@@ -375,9 +410,83 @@ void MainWindow::applyTheme()
         m_showAction->setText(QStringLiteral("显示 / 隐藏 (%1)").arg(m_settings->hotkey()));
     }
 
-    // Re-layout list rows when density changes
     m_listView->doItemsLayout();
     m_listView->viewport()->update();
+    update();
+}
+
+void MainWindow::paintEvent(QPaintEvent *e)
+{
+    if (!m_bgPixmap.isNull()) {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing, true);
+        p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+
+        const qreal r = static_cast<qreal>(m_settings->windowRadius());
+        const QRectF bounds(rect().adjusted(0, 0, 0, 0));
+        QPainterPath clip;
+        clip.addRoundedRect(bounds, r, r);
+        p.setClipPath(clip);
+
+        const ThemePalette pal = getThemePalette(m_settings->themePreset());
+        p.fillRect(bounds, pal.windowBg);
+
+        // Draw aspect-fill scaled wallpaper
+        const QPixmap scaled = m_bgPixmap.scaled(size(), Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+        const int sx = (scaled.width() - width()) / 2;
+        const int sy = (scaled.height() - height()) / 2;
+        p.setOpacity(m_settings->backgroundImageOpacity() / 100.0);
+        p.drawPixmap(0, 0, scaled, sx, sy, width(), height());
+
+        // Subtle readability veil
+        p.setOpacity(1.0);
+        QColor veil = pal.windowBg;
+        veil.setAlpha(pal.dark ? 95 : 85);
+        p.fillRect(bounds, veil);
+    }
+    QWidget::paintEvent(e);
+}
+
+void MainWindow::syncEdgeDockHandle()
+{
+    if (!m_edgeHandle) return;
+    if (m_settings->edgeDockEnabled() && (!isVisible() || m_hidingAnimated)) {
+        m_edgeHandle->setPalette(getThemePalette(m_settings->themePreset()));
+        m_edgeHandle->show();
+        m_edgeHandle->updateGeometryForSide(m_settings->edgeDockSide());
+    } else {
+        m_edgeHandle->hide();
+    }
+}
+
+void MainWindow::onEdgeTriggered()
+{
+    m_openedFromEdge = true;
+    showPopup();
+}
+
+void MainWindow::onEdgeHideTimeout()
+{
+    if (!isVisible() || m_keepOpen || m_inModalDialog) return;
+    if (m_settings->edgeDockEnabled()) {
+        if (!frameGeometry().contains(QCursor::pos())) {
+            hidePopup();
+        }
+    }
+}
+
+void MainWindow::enterEvent(QEvent *e)
+{
+    m_edgeHideTimer.stop();
+    QWidget::enterEvent(e);
+}
+
+void MainWindow::leaveEvent(QEvent *e)
+{
+    if (m_settings->edgeDockEnabled() && !m_keepOpen && !m_inModalDialog && isVisible()) {
+        m_edgeHideTimer.start(m_settings->edgeHideDelayMs());
+    }
+    QWidget::leaveEvent(e);
 }
 
 void MainWindow::refreshTagCombo()
@@ -453,6 +562,7 @@ void MainWindow::registerCurrentHotkey(bool showNoticeOnFail)
 void MainWindow::onSettingsChanged()
 {
     applyTheme();
+    syncEdgeDockHandle();
     if (m_hotkey->currentHotkey() != m_settings->hotkey()) {
         registerCurrentHotkey(true);
     }
@@ -470,24 +580,32 @@ void MainWindow::onCycleTheme()
     }
     const ThemeInfo &next = themes.at((curIdx + 1) % themes.size());
     m_settings->setThemePreset(next.id);
-    if (m_toast) {
-        m_toast->showMessage(QStringLiteral("主题已切换：%1").arg(next.name),
-                             m_settings->animationsEnabled(), 1200);
-    }
+    showToast(QStringLiteral("主题已切换：%1").arg(next.name), 1200);
 }
 
-void MainWindow::positionWindow()
+QPoint MainWindow::computeTargetPos(bool forEdgeDock) const
 {
     const QPoint cursorPos = QCursor::pos();
     QScreen *screen = QGuiApplication::screenAt(cursorPos);
-    if (!screen) {
-        screen = QGuiApplication::primaryScreen();
-    }
-    if (!screen) return;
+    if (!screen) screen = QGuiApplication::primaryScreen();
+    if (!screen) return QPoint(100, 100);
 
     const QRect avail = screen->availableGeometry();
-    QPoint targetPos;
+    const QRect full = screen->geometry();
 
+    if (forEdgeDock) {
+        switch (m_settings->edgeDockSide()) {
+        case EdgeDockSide::Left:
+            return QPoint(full.left() + 4, avail.top() + (avail.height() - height()) / 2);
+        case EdgeDockSide::Top:
+            return QPoint(avail.left() + (avail.width() - width()) / 2, full.top() + 4);
+        case EdgeDockSide::Right:
+        default:
+            return QPoint(full.right() - width() - 4, avail.top() + (avail.height() - height()) / 2);
+        }
+    }
+
+    QPoint targetPos;
     switch (m_settings->popupMode()) {
     case PopupMode::Center:
         targetPos = QPoint(
@@ -510,13 +628,23 @@ void MainWindow::positionWindow()
 
     const int x = qBound(avail.left() + 8, targetPos.x(), qMax(avail.left() + 8, avail.right() - width() - 8));
     const int y = qBound(avail.top() + 8, targetPos.y(), qMax(avail.top() + 8, avail.bottom() - height() - 8));
-    move(x, y);
+    return QPoint(x, y);
+}
+
+void MainWindow::applyWindowPosition(bool forEdgeDock)
+{
+    const QPoint p = computeTargetPos(forEdgeDock);
+    WaylandWindowHelper::moveWidget(this, p.x(), p.y(), true, false);
 }
 
 void MainWindow::showPopup()
 {
     m_windowFadeAnim->stop();
+    m_edgeHideTimer.stop();
     m_hidingAnimated = false;
+
+    const bool dockMode = m_openedFromEdge || m_settings->edgeDockEnabled();
+    m_openedFromEdge = false;
 
     if (!isVisible()) {
         const quint64 active = X11Helper::activeWindowId();
@@ -524,19 +652,23 @@ void MainWindow::showPopup()
             m_prevWindowId = active;
             m_prevAppClass = X11Helper::windowAppClass(active);
         }
-        positionWindow();
     }
 
-    m_searchInput->blockSignals(true);
-    m_searchInput->clear();
-    m_searchInput->blockSignals(false);
+    if (m_settings->clearSearchOnShow()) {
+        m_searchInput->blockSignals(true);
+        m_searchInput->clear();
+        m_searchInput->blockSignals(false);
+    }
     m_clipboard->syncCurrentClipboard();
     refreshList();
+
+    if (m_edgeHandle) m_edgeHandle->hide();
 
     const qreal targetOp = m_settings->windowOpacity() / 100.0;
     if (m_settings->animationsEnabled() && !isVisible()) {
         setWindowOpacity(0.0);
         show();
+        applyWindowPosition(dockMode);
         raise();
         if (X11Helper::isX11()) activateWindow();
         m_windowFadeAnim->setDuration(150);
@@ -546,6 +678,7 @@ void MainWindow::showPopup()
     } else {
         setWindowOpacity(targetOp);
         show();
+        applyWindowPosition(dockMode);
         raise();
         if (X11Helper::isX11()) activateWindow();
     }
@@ -555,9 +688,13 @@ void MainWindow::showPopup()
 void MainWindow::hidePopup()
 {
     m_hoverTimer.stop();
+    m_edgeHideTimer.stop();
     if (m_previewPopup) m_previewPopup->hidePreview();
 
-    if (!isVisible()) return;
+    if (!isVisible()) {
+        syncEdgeDockHandle();
+        return;
+    }
 
     m_windowFadeAnim->stop();
     if (m_settings->animationsEnabled()) {
@@ -569,6 +706,7 @@ void MainWindow::hidePopup()
     } else {
         m_hidingAnimated = false;
         QWidget::hide();
+        syncEdgeDockHandle();
     }
 }
 
@@ -578,6 +716,46 @@ void MainWindow::togglePopup()
         hidePopup();
     } else {
         showPopup();
+    }
+}
+
+void MainWindow::executeMouseAction(MouseAction action, int row)
+{
+    const ClipItem *item = m_model->itemAt(row);
+    if (!item) return;
+
+    switch (action) {
+    case MouseAction::Copy:
+        pasteRow(row, false, false);
+        break;
+    case MouseAction::CopyPlainText:
+        pasteRow(row, true, false);
+        break;
+    case MouseAction::OpenDetail:
+        openDetailForRow(row);
+        break;
+    case MouseAction::TogglePin: {
+        const bool wasPinned = item->pinned;
+        m_db->togglePin(item->id);
+        showToast(wasPinned ? QStringLiteral("已取消置顶") : QStringLiteral("✓ 已置顶"), 1100);
+        break;
+    }
+    case MouseAction::ToggleFavorite: {
+        const bool wasFav = item->favorite;
+        m_db->toggleFavorite(item->id);
+        showToast(wasFav ? QStringLiteral("已取消收藏") : QStringLiteral("★ 已加入收藏"), 1100);
+        break;
+    }
+    case MouseAction::Delete:
+        m_db->deleteClip(item->id);
+        showToast(QStringLiteral("已删除条目"), 1100);
+        break;
+    case MouseAction::SelectOnly:
+        m_listView->setCurrentIndex(m_model->index(row, 0));
+        break;
+    case MouseAction::None:
+    default:
+        break;
     }
 }
 
@@ -594,6 +772,10 @@ void MainWindow::pasteRow(int row, bool plainTextOnly, bool copyOnly)
         return;
     }
 
+    if (m_settings->soundEnabled()) {
+        SoundPlayer::play(SoundPlayer::Tone::Copy);
+    }
+
     const bool shouldHide = m_settings->hideAfterCopy() && !m_keepOpen;
     const bool shouldAutoPaste = X11Helper::isX11() && !copyOnly && m_settings->autoPaste() && shouldHide;
 
@@ -601,18 +783,15 @@ void MainWindow::pasteRow(int row, bool plainTextOnly, bool copyOnly)
         if (X11Helper::isX11()) {
             hidePopup();
         } else {
-            // Give Wayland compositor a moment to receive wl_data_device.set_selection while focused
             QTimer::singleShot(70, this, [this]() {
                 if (!m_keepOpen && m_settings->hideAfterCopy()) {
                     hidePopup();
                 }
             });
         }
-    } else if (m_toast) {
-        m_toast->showMessage(
-            plainTextOnly ? QStringLiteral("✓ 已复制纯文本，按 Ctrl+V 粘贴")
-                          : QStringLiteral("✓ 已复制到剪贴板，按 Ctrl+V 粘贴"),
-            m_settings->animationsEnabled(), 1500);
+    } else {
+        showToast(plainTextOnly ? QStringLiteral("✓ 已复制纯文本，按 Ctrl+V 粘贴")
+                                : QStringLiteral("✓ 已复制到剪贴板，按 Ctrl+V 粘贴"), 1500);
     }
 
     if (shouldAutoPaste && m_prevWindowId != 0) {
@@ -631,6 +810,7 @@ void MainWindow::openDetailForRow(int row)
     if (!item) return;
 
     m_hoverTimer.stop();
+    m_edgeHideTimer.stop();
     if (m_previewPopup) m_previewPopup->hidePreview();
 
     ClipItem freshItem;
@@ -643,8 +823,8 @@ void MainWindow::openDetailForRow(int row)
     const int ret = dlg.exec();
     m_inModalDialog = false;
 
-    if (ret == QDialog::Accepted && m_toast) {
-        m_toast->showMessage(QStringLiteral("✓ 条目修改已保存"), m_settings->animationsEnabled(), 1300);
+    if (ret == QDialog::Accepted) {
+        showToast(QStringLiteral("✓ 条目修改已保存"), 1300);
     }
 }
 
@@ -717,6 +897,7 @@ void MainWindow::onTagFilterChanged(int index)
 void MainWindow::onClearHistory()
 {
     m_hoverTimer.stop();
+    m_edgeHideTimer.stop();
     if (m_previewPopup) m_previewPopup->hidePreview();
 
     m_inModalDialog = true;
@@ -730,21 +911,21 @@ void MainWindow::onClearHistory()
 
     if (ret == QMessageBox::Yes) {
         m_db->clearHistory(true);
-        if (m_toast) {
-            m_toast->showMessage(QStringLiteral("✓ 已清空非收藏历史"), m_settings->animationsEnabled(), 1300);
-        }
+        showToast(QStringLiteral("✓ 已清空非收藏历史"), 1300);
     }
 }
 
 void MainWindow::openSettings()
 {
     m_hoverTimer.stop();
+    m_edgeHideTimer.stop();
     if (m_previewPopup) m_previewPopup->hidePreview();
 
     m_inModalDialog = true;
     SettingsDialog dlg(m_settings, m_db, m_hotkey, this);
     dlg.exec();
     m_inModalDialog = false;
+    syncEdgeDockHandle();
 }
 
 void MainWindow::onShowContextMenu(const QPoint &pos)
@@ -756,6 +937,7 @@ void MainWindow::onShowContextMenu(const QPoint &pos)
     if (!item) return;
 
     m_hoverTimer.stop();
+    m_edgeHideTimer.stop();
     if (m_previewPopup) m_previewPopup->hidePreview();
 
     const qint64 itemId = item->id;
@@ -786,13 +968,13 @@ void MainWindow::onShowContextMenu(const QPoint &pos)
         openDetailForRow(row);
     } else if (chosen == pinAct) {
         m_db->togglePin(itemId);
-        if (m_toast) m_toast->showMessage(isPinned ? QStringLiteral("已取消置顶") : QStringLiteral("✓ 已置顶"), m_settings->animationsEnabled(), 1100);
+        showToast(isPinned ? QStringLiteral("已取消置顶") : QStringLiteral("✓ 已置顶"), 1100);
     } else if (chosen == favAct) {
         m_db->toggleFavorite(itemId);
-        if (m_toast) m_toast->showMessage(isFav ? QStringLiteral("已取消收藏") : QStringLiteral("★ 已加入收藏"), m_settings->animationsEnabled(), 1100);
+        showToast(isFav ? QStringLiteral("已取消收藏") : QStringLiteral("★ 已加入收藏"), 1100);
     } else if (chosen == delAct) {
         m_db->deleteClip(itemId);
-        if (m_toast) m_toast->showMessage(QStringLiteral("已删除条目"), m_settings->animationsEnabled(), 1100);
+        showToast(QStringLiteral("已删除条目"), 1100);
     }
 }
 
@@ -836,6 +1018,15 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *e)
             if (m_previewPopup) m_previewPopup->hidePreview();
             m_delegate->setHoverState(-1, QPoint());
             m_listView->viewport()->update();
+        } else if (e->type() == QEvent::MouseButtonDblClick) {
+            auto *me = static_cast<QMouseEvent *>(e);
+            if (me->button() == Qt::LeftButton) {
+                const QModelIndex idx = m_listView->indexAt(me->pos());
+                if (idx.isValid()) {
+                    executeMouseAction(m_settings->doubleClickAction(), idx.row());
+                    return true;
+                }
+            }
         } else if (e->type() == QEvent::MouseButtonRelease) {
             auto *me = static_cast<QMouseEvent *>(e);
             if (me->button() == Qt::LeftButton) {
@@ -849,31 +1040,29 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *e)
                             return true;
                         }
                         if (act == CardAction::Pin) {
-                            const bool wasPinned = item->pinned;
-                            m_db->togglePin(item->id);
-                            if (m_toast) m_toast->showMessage(wasPinned ? QStringLiteral("已取消置顶") : QStringLiteral("✓ 已置顶"), m_settings->animationsEnabled(), 1100);
+                            executeMouseAction(MouseAction::TogglePin, idx.row());
                             return true;
                         }
                         if (act == CardAction::Favorite) {
-                            const bool wasFav = item->favorite;
-                            m_db->toggleFavorite(item->id);
-                            if (m_toast) m_toast->showMessage(wasFav ? QStringLiteral("已取消收藏") : QStringLiteral("★ 已加入收藏"), m_settings->animationsEnabled(), 1100);
+                            executeMouseAction(MouseAction::ToggleFavorite, idx.row());
                             return true;
                         }
                         if (act == CardAction::Delete) {
-                            m_db->deleteClip(item->id);
-                            if (m_toast) m_toast->showMessage(QStringLiteral("已删除条目"), m_settings->animationsEnabled(), 1100);
+                            executeMouseAction(MouseAction::Delete, idx.row());
                             return true;
                         }
-                        const bool plainOnly = (me->modifiers() & Qt::ShiftModifier) != 0;
-                        pasteRow(idx.row(), plainOnly, false);
+                        if (me->modifiers() & Qt::ShiftModifier) {
+                            pasteRow(idx.row(), true, false);
+                        } else {
+                            executeMouseAction(m_settings->leftClickAction(), idx.row());
+                        }
                         return true;
                     }
                 }
             } else if (me->button() == Qt::MiddleButton) {
                 const QModelIndex idx = m_listView->indexAt(me->pos());
                 if (idx.isValid()) {
-                    openDetailForRow(idx.row());
+                    executeMouseAction(m_settings->middleClickAction(), idx.row());
                     return true;
                 }
             }
@@ -946,10 +1135,8 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *e)
         if (key == Qt::Key_Delete && m_searchInput->text().isEmpty()) {
             const QModelIndex idx = m_listView->currentIndex();
             if (idx.isValid()) {
-                if (const ClipItem *item = m_model->itemAt(idx.row())) {
-                    m_db->deleteClip(item->id);
-                    return true;
-                }
+                executeMouseAction(MouseAction::Delete, idx.row());
+                return true;
             }
         }
     }
@@ -971,7 +1158,8 @@ void MainWindow::mousePressEvent(QMouseEvent *e)
 void MainWindow::mouseMoveEvent(QMouseEvent *e)
 {
     if (m_dragging && (e->buttons() & Qt::LeftButton)) {
-        move(e->globalPos() - m_dragOffset);
+        const QPoint target = e->globalPos() - m_dragOffset;
+        WaylandWindowHelper::moveWidget(this, target.x(), target.y(), true, false);
         e->accept();
         return;
     }

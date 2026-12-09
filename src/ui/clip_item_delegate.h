@@ -25,6 +25,8 @@ public:
 
     void setPalette(const ThemePalette &palette);
     void setRowDensity(RowDensity density);
+    void setFontSize(int px);
+    void setHasBackgroundImage(bool hasBg);
     void setHoverState(int row, const QPoint &viewportPos);
 
     void paint(QPainter *painter, const QStyleOptionViewItem &option,
@@ -49,6 +51,8 @@ private:
     ClipListModel *m_model;
     ThemePalette m_palette;
     RowDensity m_density = RowDensity::Comfortable;
+    int m_fontSize = 13;
+    bool m_hasBgImage = false;
     int m_hoveredRow = -1;
     QPoint m_hoverPos;
 };

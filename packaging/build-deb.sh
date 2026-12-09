@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euxo pipefail
 
-VERSION="${QCLIP_VERSION:-0.4.0}"
+VERSION="${QCLIP_VERSION:-0.5.0}"
 ARCH="arm64"
 
 # Debian 10 (Buster) is archived; point apt to archive.debian.org
@@ -19,6 +19,7 @@ apt-get install -y --no-install-recommends \
     cmake \
     pkg-config \
     qtbase5-dev \
+    qtbase5-private-dev \
     libqt5x11extras5-dev \
     libqt5sql5-sqlite \
     libx11-dev \

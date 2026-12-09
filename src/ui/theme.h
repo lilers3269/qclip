@@ -47,7 +47,7 @@ QList<ThemeInfo> availableThemes();
 ThemePalette getThemePalette(const QString &presetId);
 ThemePalette getThemePalette(bool dark);
 QPair<QColor, QColor> tagColors(const QString &tag, bool dark); // (bg, fg)
-QString buildWindowStyleSheet(const ThemePalette &p);
+QString buildWindowStyleSheet(const ThemePalette &p, int radius = 14, bool hasBgImage = false);
 QString buildDialogStyleSheet(const ThemePalette &p);
 
 } // namespace qclip

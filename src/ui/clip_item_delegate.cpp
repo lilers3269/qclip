@@ -29,6 +29,16 @@ void ClipItemDelegate::setRowDensity(RowDensity density)
     m_density = density;
 }
 
+void ClipItemDelegate::setFontSize(int px)
+{
+    m_fontSize = qBound(11, px, 16);
+}
+
+void ClipItemDelegate::setHasBackgroundImage(bool hasBg)
+{
+    m_hasBgImage = hasBg;
+}
+
 void ClipItemDelegate::setHoverState(int row, const QPoint &viewportPos)
 {
     m_hoveredRow = row;
@@ -179,7 +189,7 @@ void ClipItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opti
 
     const QRect cardRect = option.rect.adjusted(4, 3, -4, -3);
 
-    // Card background + crisp border
+    // Card background + crisp border (translucent when user sets custom background image)
     QColor bg = m_palette.cardBg;
     QColor border = m_palette.cardBorder;
     if (selected) {
@@ -187,6 +197,9 @@ void ClipItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opti
         border = m_palette.cardSelectedBorder;
     } else if (hovered) {
         bg = m_palette.cardHoverBg;
+    }
+    if (m_hasBgImage) {
+        bg.setAlpha(selected ? 235 : (hovered ? 220 : 198));
     }
 
     painter->setPen(QPen(border, selected ? 1.3 : 1.0));
@@ -275,7 +288,7 @@ void ClipItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opti
     const QRect contentRect(contentLeft, contentTop, qMax(40, contentRight - contentLeft), contentHeight);
 
     QFont bodyFont = option.font;
-    bodyFont.setPixelSize(13);
+    bodyFont.setPixelSize(m_fontSize);
     painter->setFont(bodyFont);
 
     if (item->type == ClipType::Image) {
